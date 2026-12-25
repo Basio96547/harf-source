@@ -74,7 +74,7 @@ fun reportText(version: String, sections: List<Section>, answers: Map<Check, Ans
 
 fun frameLines(counts: Map<Move, FrameCount>) = Move.entries.map { move ->
     val count = counts[move]?.takeIf { it.all > 0 } ?: return@map "${move.label}: لم تُستعمل بعد"
-    "${move.label}: ${count.all} إطارًا، تأخر منها ${percent(count.late, count.all)}، وأبطؤها ${count.worst} م.ث"
+    "${move.label}: تأخر ${percent(count.late, count.all)}، وبسرعة 120Hz ${percent(count.fast, count.all)}، وأبطؤها ${count.worst} م.ث. الإطارات ${count.all}"
 }
 
 /** نسبة صغيرة لا تظهر صفرًا، فالصفر يعني أنه لم يتأخر شيء. */

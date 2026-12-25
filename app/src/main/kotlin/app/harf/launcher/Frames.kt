@@ -22,21 +22,29 @@ enum class Move(val label: String) {
     Lock("شاشة القفل"),
 }
 
-/** إطارات حركة: كم رُسم منها، وكم تأخر عن الموعد الذي أعطاه النظام له، وأبطؤها. */
-class FrameCount(all: Int = 0, late: Int = 0, worst: Int = 0) {
+/** أبعد ما بين إطارين متتاليين بـ120Hz، وهو 8.3 م.ث، وبـ96Hz 10.4. */
+private const val FAST_GAP = 10_000_000L
+
+/**
+ * إطارات حركة: كم رُسم منها، وكم تأخر عن الموعد الذي أعطاه النظام له، وأبطؤها، وكم جاء بسرعة 120Hz.
+ * الأخيرة لأن حركة تُرسم بـ60Hz تبدو متقطعة ولا يتأخر منها إطار.
+ */
+class FrameCount(all: Int = 0, late: Int = 0, worst: Int = 0, fast: Int = 0) {
     var all = all; private set
     var late = late; private set
     /** بأجزاء الألف من الثانية. */
     var worst = worst; private set
+    var fast = fast; private set
 
-    /** [took] و[allowed] بالنانوثانية. */
-    fun add(took: Long, allowed: Long) {
+    /** بالنانوثانية، و[gap] ما بينه وبين الإطار الذي قبله. */
+    fun add(took: Long, allowed: Long, gap: Long) {
         all++
+        if (gap <= FAST_GAP) fast++
         if (took > allowed) late++
         worst = maxOf(worst, (took / 1_000_000).toInt())
     }
 
-    override fun toString() = "$all $late $worst"
+    override fun toString() = "$all $late $worst $fast"
 }
 
 /** أعداد [version] وحدها: مقارنة نسختين في عدد واحد لا تقول أيهما أسرع. */
@@ -48,8 +56,8 @@ fun framesIn(text: String?, version: Long): Map<Move, FrameCount> {
     return lines.drop(1).mapNotNull { line ->
         val parts = line.split(' ')
         val move = Move.entries.find { it.name == parts[0] } ?: return@mapNotNull null
-        val (all, late, worst) = parts.drop(1).mapNotNull(String::toIntOrNull).takeIf { it.size == 3 } ?: return@mapNotNull null
-        move to FrameCount(all, late, worst)
+        val (all, late, worst, fast) = parts.drop(1).mapNotNull(String::toIntOrNull).takeIf { it.size == 4 } ?: return@mapNotNull null
+        move to FrameCount(all, late, worst, fast)
     }.toMap()
 }
 
@@ -70,13 +78,17 @@ object Frames {
     }
 
     @Synchronized
-    private fun add(move: Move, took: Long, allowed: Long) = counts.getOrPut(move, ::FrameCount).add(took, allowed)
+    private fun add(move: Move, took: Long, allowed: Long, gap: Long) = counts.getOrPut(move, ::FrameCount).add(took, allowed, gap)
 
     /** [move] تُسأل مع كل إطار، وnull لما لا يُعد. */
     fun watch(activity: ComponentActivity, move: () -> Move?) {
+        var last = 0L
         val listener = Window.OnFrameMetricsAvailableListener { _, frame, _ ->
+            val at = frame.getMetric(FrameMetrics.VSYNC_TIMESTAMP)
+            val gap = at - last
+            last = at
             // أول إطار في نافذة جديدة بناء لها لا حركة، وأندرويد نفسه يستثنيه.
-            if (frame.getMetric(FrameMetrics.FIRST_DRAW_FRAME) != 1L) move()?.let { add(it, frame.getMetric(FrameMetrics.TOTAL_DURATION), frame.getMetric(FrameMetrics.DEADLINE)) }
+            if (frame.getMetric(FrameMetrics.FIRST_DRAW_FRAME) != 1L) move()?.let { add(it, frame.getMetric(FrameMetrics.TOTAL_DURATION), frame.getMetric(FrameMetrics.DEADLINE), gap) }
         }
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {

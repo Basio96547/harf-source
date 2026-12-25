@@ -11,30 +11,30 @@ class ReportTest {
 
     @Test fun frameIsLateOnlyAfterItsDeadline() {
         val count = FrameCount()
-        count.add(8 * ms, 8 * ms)
-        count.add(9 * ms, 8 * ms)
-        count.add(40 * ms, 16 * ms)
-        assertEquals("3 2 40", "$count")
+        count.add(8 * ms, 8 * ms, gap = 900 * ms)
+        count.add(9 * ms, 8 * ms, gap = 8_333_333)
+        count.add(40 * ms, 16 * ms, gap = 16_666_667)
+        assertEquals("3 2 40 1", "$count")
     }
 
     @Test fun countsComeBackOnlyToTheirOwnVersion() {
-        val text = mapOf(Move.Panel to FrameCount(100, 3, 22), Move.Lock to FrameCount(5, 0, 7)).toText(18)
+        val text = mapOf(Move.Panel to FrameCount(100, 3, 22, 90), Move.Lock to FrameCount(5, 0, 7, 0)).toText(18)
         // سطر جديد في آخره يفسده أندرويد بعد إعادة التشغيل.
         assertFalse(text.endsWith("\n"))
-        assertEquals("100 3 22", "${framesIn(text, 18)[Move.Panel]}")
+        assertEquals("100 3 22 90", "${framesIn(text, 18)[Move.Panel]}")
         assertEquals(setOf(Move.Panel, Move.Lock), framesIn(text, 18).keys)
         assertTrue(framesIn(text, 19).isEmpty())
         assertTrue(framesIn(null, 18).isEmpty())
         // سطر تالف أو حركة حُذفت لا يضيعان ما بقي.
-        assertEquals(setOf(Move.Lock), framesIn("18\nPanel 1 2\nGone 1 2 3\nLock 5 0 7\n  ", 18).keys)
+        assertEquals(setOf(Move.Lock), framesIn("18\nPanel 1 2 3\nGone 1 2 3 4\nLock 5 0 7 0\n  ", 18).keys)
     }
 
     @Test fun smallLatenessIsNotShownAsNone() {
-        val lines = frameLines(mapOf(Move.Panel to FrameCount(1000, 3, 22), Move.Drawer to FrameCount(200, 50, 40), Move.Lock to FrameCount(10, 0, 8)))
+        val lines = frameLines(mapOf(Move.Panel to FrameCount(1000, 3, 22, 900), Move.Drawer to FrameCount(200, 50, 40, 0), Move.Lock to FrameCount(10, 0, 8, 0)))
         assertEquals(Move.entries.size, lines.size)
-        assertTrue(lines[Move.Panel.ordinal], "أقل من 1%" in lines[Move.Panel.ordinal])
+        assertTrue(lines[Move.Panel.ordinal], "تأخر أقل من 1%، وبسرعة 120Hz 90%" in lines[Move.Panel.ordinal])
         assertTrue(lines[Move.Drawer.ordinal], "25%" in lines[Move.Drawer.ordinal])
-        assertTrue(lines[Move.Lock.ordinal], "منها 0%" in lines[Move.Lock.ordinal])
+        assertTrue(lines[Move.Lock.ordinal], "تأخر 0%" in lines[Move.Lock.ordinal])
         assertTrue(lines[Move.Pages.ordinal], "لم تُستعمل" in lines[Move.Pages.ordinal])
     }
 
