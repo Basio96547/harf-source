@@ -122,7 +122,10 @@ fun rememberEntrance(trigger: Int, ready: Boolean = true): Entrance {
 /** مدة نمو البطاقة، وما يمضي منها قبل أن يُطلب التطبيق من النظام حتى يظهر فوقها لا قبلها. */
 private const val OPEN_MS = 340
 const val LEAD_MS = 100L
-private val OpenEasing = CubicBezierEasing(.2f, .85f, .25f, 1f)
+/** حجم التطبيق أول ظهوره فوق البطاقة، من أيقونته إلى الشاشة كلها. */
+const val HANDOFF = .6f
+/** نصف الشاشة بعد نحو 80 م.ث: أسرع من ذلك لا تُرى الحركة. */
+private val OpenEasing = CubicBezierEasing(.3f, .3f, .1f, 1f)
 /** تكبير الخلفية داخل التطبيق. */
 const val AWAY_ZOOM = .1f
 /** أبعد من التطبيق قليلًا: عندها تختفي الأيقونات تمامًا، فلا تظهر فجأة حين ترجع بلا بطاقة تغطيها. */
@@ -141,6 +144,23 @@ fun rememberAway(vm: LauncherViewModel, panelOpen: () -> Boolean): Away {
     // الدخول من القفل له حركته. تُصفَّر أثناء التركيب لا بعده، وإلا ملأت البطاقة أول إطار.
     remember(vm.entrance) { Animatable(0f).also { away.clock = it } }
     remember(vm.detours) { vm.detours.also { away.entry = null } }
+    FollowOpened(vm, away, lifecycle, panelOpen)
+    // تُركت إلى تطبيق لم يُفتح من أيقونته (إشعار أو اللوحة أو آخر التطبيقات): ترجع الأيقونات وحدها بالحركة نفسها.
+    LifecycleStartEffect(away) {
+        if (away.clock.value > 0f) scope.launch { away.home() }
+        onStopOrDispose {
+            if (vm.opened == null && power.isInteractive) {
+                away.entry = null
+                away.clock = Animatable(FAR)
+            }
+        }
+    }
+    return away
+}
+
+/** مستقلة لأن [rememberAway] ترجع قيمة: قراءة `opened` فيها تعيد تركيب الرئيسية كلها في أول إطار من الفتح والرجوع. */
+@Composable
+private fun FollowOpened(vm: LauncherViewModel, away: Away, lifecycle: Lifecycle, panelOpen: () -> Boolean) {
     LaunchedEffect(vm.opened) {
         val opened = vm.opened
         if (opened != null) {
@@ -158,17 +178,6 @@ fun rememberAway(vm: LauncherViewModel, panelOpen: () -> Boolean): Away {
             }
         } else away.home()
     }
-    // تُركت إلى تطبيق لم يُفتح من أيقونته (إشعار أو اللوحة أو آخر التطبيقات): ترجع الأيقونات وحدها بالحركة نفسها.
-    LifecycleStartEffect(away) {
-        if (away.clock.value > 0f) scope.launch { away.home() }
-        onStopOrDispose {
-            if (vm.opened == null && power.isInteractive) {
-                away.entry = null
-                away.clock = Animatable(FAR)
-            }
-        }
-    }
-    return away
 }
 
 class Away {

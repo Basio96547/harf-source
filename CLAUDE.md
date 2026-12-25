@@ -90,3 +90,4 @@
 - كل ما في اللوحة يظهر حين تبلغه حافتها (`drops` في `Panel.kt`) وينزل بالمقدار نفسه، وفوق التطبيقات يُقص كله بالحافة (`Shade.kt`). الإزاحة المختلفة لكل عنصر تجعلها تتراكب وتسبق الحافة.
 - `Options.toggles` نصوص: اسم `Toggle` أو مفتاح تطبيق أضافه صاحب المشروع زرًا. مفتاح نظام جديد يبدأ مخفيًا (`Toggle.FIRST`).
 - ما يُسحب بـ`Animatable` يُحرَّك بـ`follow` في `Motion.kt` لا بـ`scope.launch { snapTo }`: `onDragStopped` يعمل قبلها فتتجمد البطاقة مسحوبة. ولا يظهر هذا في اختبار إلا مع `StandardTestDispatcher`.
+- مستطيل `makeScaleUpAnimation` أصغر من الشاشة دائمًا (`HANDOFF`): بحجمها يصير مقياس النظام 1 ولا يبقى من حركته إلا الذوبان (`createScaleUpAnimationLockedCompat` في AOSP).
