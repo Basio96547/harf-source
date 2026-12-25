@@ -156,6 +156,7 @@ fun Context.noteEar(what: String) = getSharedPreferences("report", Context.MODE_
 suspend fun Context.readFacts(vm: LauncherViewModel): List<Section> {
     val link = Shell.link(this)
     val version = versionName
+    val harf = applicationContext as Harf
     return withContext(Dispatchers.IO) {
         val power = getSystemService(PowerManager::class.java)
         val phone = listOf(
@@ -175,7 +176,8 @@ suspend fun Context.readFacts(vm: LauncherViewModel): List<Section> {
             "الإشعارات المنبثقة من النظام: ${if (systemPopups) "تعمل" else "متوقفة"}",
             "لمسات أخذها النظام من حافة حرف السفلية: ${Takeover.lost}",
             "لون الشريط العلوي داخل التطبيقات: ${if (Takeover.seesLight) "يُقاس" else "لم يُقَس بعد"}",
-            "زر التشغيل: ${if ((applicationContext as Harf).powerButton.on) "يخفت بلا إطفاء" else "كما في سامسونج"}، وقيمته ${Shell.powerButton() ?: "غير معروفة"}",
+            "شبكة الجوال: ${harf.status.generation?.label ?: "لا تُعرف"}، و«4G أولًا» ${if (vm.options.fourthFirst) "مشغّل" else "مطفأ"}: مرات البحث ${harf.fourthFirst.tries}، ووجدها في ${harf.fourthFirst.finds}",
+            "زر التشغيل: ${if (harf.powerButton.on) "يخفت بلا إطفاء" else "كما في سامسونج"}، وقيمته ${Shell.powerButton() ?: "غير معروفة"}",
         )
         listOf(Section("الجوال", phone), Section("مكان سامسونج", place), Section("الحركة في نسخة $version", frameLines(Frames.now(this@readFacts))))
     }

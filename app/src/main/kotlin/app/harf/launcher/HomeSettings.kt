@@ -526,6 +526,7 @@ private fun PhoneItems(vm: LauncherViewModel, ink: GlassInk) {
     SettingSwitch("تقليل الشفافية", ink, vm.solidGlass) { vm.toggleSolidGlass() }
     val drop = vm.options.islandDrop
     Stepper("إنزال الجزيرة", ink, if (drop > 0) "+$drop" else "$drop", drop > ISLAND_DROPS.first, drop < ISLAND_DROPS.last) { vm.options.islandDrop += it }
+    SettingSwitch("4G أولًا", ink, vm.options.fourthFirst, if (Shell.ready) "إن بقي الجوال على 3G بحث حرف عن 4G من حين لآخر" else "يحتاج Shizuku ليعمل") { vm.options.fourthFirst = it }
     if (Shell.askable) Tap("اربط حرف بـ Shizuku", ink, action = Shell::ask)
     BootTap(vm, ink)
 }

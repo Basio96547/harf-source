@@ -28,7 +28,7 @@ import rikka.shizuku.Shizuku
 /** ما فتحته قبل أكثر من هذا يُنقل إلى رام بلس. */
 private const val IDLE_MS = 60 * 60_000L
 
-/** Shizuku، اختياري: به تظهر صور التطبيقات في [Switcher]، وتُخزَّن القديمة في رام بلس، ويُجهَّز كود حرف فور تثبيته، ويُشغَّل الوضع الداكن بأمر منك. وبدونه يعمل حرف كله سواهما. */
+/** Shizuku، اختياري: به تظهر صور التطبيقات في [Switcher]، وتُخزَّن القديمة في رام بلس، ويُجهَّز كود حرف فور تثبيته، ويُبحث عن 4G ([FourthFirst])، ويُشغَّل الوضع الداكن بأمر منك. وبدونه يعمل حرف كله سواهما. */
 private const val SHIZUKU = "moe.shizuku.privileged.api"
 
 /**
@@ -128,6 +128,8 @@ object Shell {
         Takeover.notesChanged()
     }
 
+    suspend fun keepHome(context: Context) = withContext(Dispatchers.IO) { try { service?.keepHome(context.packageName) } catch (_: RemoteException) { } }
+
     private fun checkBoot(context: Context) {
         forgets = ready && context.packageManager.checkPermission(Manifest.permission.WRITE_SECURE_SETTINGS, SHIZUKU) != PackageManager.PERMISSION_GRANTED
     }
@@ -222,6 +224,11 @@ object Shell {
     suspend fun leave(net: Net) = asked { leave(net.ssid) } == true
     suspend fun paired() = asked { paired() }
     suspend fun link(device: Paired, on: Boolean) = asked { link(device.address, on) } == true
+
+    // لـ[FourthFirst].
+    suspend fun generations(sub: Int) = asked { generations(sub) }?.takeIf { it >= 0 }
+    suspend fun allow(sub: Int, allowed: Long) = asked { allow(sub, allowed) } == true
+    suspend fun seek(sub: Int, allowed: Long, without: Long) = asked { seek(sub, allowed, without) } == true
 
     // لـ[readFacts]، وnull إن رفض الجوال أو كان Shizuku متوقفًا.
     suspend fun blocked() = asked { blocked() }?.takeIf { it >= 0 }

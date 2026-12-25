@@ -29,6 +29,10 @@ private val newPictures = Build.VERSION.SDK_INT >= 37
 /** `TaskSnapshotManager.RESOLUTION_HIGH` */
 private const val SHARP = 1
 private const val MOST_TASKS = 5
+/** `TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER`: ما اختاره صاحب الجوال من إعداداته. */
+private const val CHOSEN = 0
+private const val SEEK_MS = 15_000L
+private const val SEEK_LOOK_MS = 500L
 
 /** يعمل في عملية مستقلة يشغّلها Shizuku بصلاحيات ADB لا داخل حرف، فما هنا لا يُسمح به لتطبيق عادي. */
 @SuppressLint("PrivateApi")
@@ -39,6 +43,7 @@ class ShellService : IShell.Stub() {
     override fun destroy() {
         restorePower()
         restorePopups()
+        restoreGenerations()
         exitProcess(0)
     }
 
@@ -74,8 +79,10 @@ class ShellService : IShell.Stub() {
         run("cmd", "appops", "set", packageName, "ACCESS_RESTRICTED_SETTINGS", "allow")
         run("cmd", "appops", "set", packageName, "GET_USAGE_STATS", "allow")
         run("cmd", "notification", "allow_listener", "$packageName/${NotesService::class.java.name}")
-        run("cmd", "role", "add-role-holder", RoleManager.ROLE_HOME, packageName)
+        keepHome(packageName)
     }
+
+    override fun keepHome(packageName: String) { run("cmd", "role", "add-role-holder", RoleManager.ROLE_HOME, packageName) }
 
     /** يجهّز كود التطبيق كاملًا للمعالج، ولا يفعل شيئًا إن كان مجهّزًا. */
     override fun speedUp(packageName: String) { run("cmd", "package", "compile", "-m", "speed-profile", packageName) }
@@ -202,6 +209,46 @@ class ShellService : IShell.Stub() {
     } catch (e: Exception) { // كما في [picture].
         Log.w("harf", "could not close $packageName", e)
         false
+    }
+
+    private val phone by lazy {
+        val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "phone")
+        Class.forName("com.android.internal.telephony.ITelephony\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, binder)!!
+    }
+
+    /** دوال مخفية كما في [picture]. */
+    private fun <T> phoned(refused: T, what: Any.() -> T): T = try {
+        phone.what()
+    } catch (e: Exception) {
+        Log.w("harf", "phone", e)
+        refused
+    }
+
+    override fun generations(sub: Int) = phoned(-1L) { call("getAllowedNetworkTypesForReason", sub, CHOSEN) as Long }
+    override fun allow(sub: Int, allowed: Long) = phoned(false) { call("setAllowedNetworkTypesForReason", sub, CHOSEN, allowed) == true }
+
+    private var cut: Pair<Int, Long>? = null
+
+    override fun seek(sub: Int, allowed: Long, without: Long): Boolean {
+        synchronized(this) { cut = sub to allowed }
+        try {
+            if (!allow(sub, without)) return false
+            repeat((SEEK_MS / SEEK_LOOK_MS).toInt()) {
+                Thread.sleep(SEEK_LOOK_MS)
+                if (generationOf(phoned(0) { call("getDataNetworkTypeForSubscriber", sub, "com.android.shell", null) as Int }, 0)?.old == false) return true
+            }
+            return false
+        } finally {
+            restoreGenerations()
+        }
+    }
+
+    /** كما في [restorePower]. */
+    @Synchronized
+    private fun restoreGenerations() {
+        val (sub, allowed) = cut ?: return
+        cut = null
+        allow(sub, allowed)
     }
 
     override fun turnOff(restart: Boolean) { run("svc", "power", if (restart) "reboot" else "shutdown") }

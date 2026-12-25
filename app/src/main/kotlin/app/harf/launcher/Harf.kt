@@ -48,6 +48,7 @@ class Harf : Application(), ViewModelStoreOwner {
     val powerButton by lazy { PowerButton(this) }
     val status by lazy { PhoneStatus(this) }
     val charge by lazy { Charge(this) }
+    val fourthFirst by lazy { FourthFirst(this) }
     val widgets by lazy { Widgets(this) }
     /** لوحة [ShadeActivity]: يحرّكها الإصبع من شريط [Takeover] قبل أن تظهر الشاشة نفسها. */
     val shade by lazy { PanelState(CoroutineScope(AndroidUiDispatcher.Main), PANEL_TRAVEL.value * resources.displayMetrics.density) }
@@ -176,6 +177,7 @@ class Harf : Application(), ViewModelStoreOwner {
         })
         getSystemService(DisplayManager::class.java).registerDisplayListener(screen, null)
         charge.watch(power.isInteractive)
+        scope.launch { fourthFirst.run() }
     }
 }
 

@@ -4,6 +4,8 @@ import android.app.NotificationManager
 import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
@@ -36,8 +38,21 @@ enum class Part(val label: String, val detail: String) {
     Usage("سجل التطبيقات", "يرتّب آخر التطبيقات ويتوقّع ما ستفتحه"),
 }
 
+/** ما يفتحه زر الرئيسية فعلًا. بعد عطل واحد يمسح أندرويد اختيار الشاشة ويسأل عنها من جديد، ودورها ما زال مكتوبًا لحرف. */
+private val Context.opensHome
+    get() = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == packageName
+
+val Context.holdsHomeRole get() = getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
+
+/** يعيد ما مسحه العطل. ومن اختار شاشة غير حرف انتقل الدور إليها، فلا يُلمس اختياره. */
+suspend fun Harf.restoreHome() {
+    if (!Shell.ready || !holdsHomeRole || opensHome) return
+    Shell.keepHome(this)
+    vm.recheckNotesAccess()
+}
+
 fun Context.has(part: Part) = when (part) {
-    Part.Home -> getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
+    Part.Home -> opensHome
     Part.Over -> Takeover.on || takeoverListed
     Part.Notes -> getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(ComponentName(this, NotesService::class.java))
     Part.Usage -> mayReadUsage
