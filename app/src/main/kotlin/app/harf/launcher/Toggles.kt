@@ -436,7 +436,7 @@ private fun Name(glass: GlassSource, label: String) {
     val ink = rememberGlassInk(glass)
     Text(
         label,
-        Modifier.inked(ink).clearAndSetSemantics {},
+        Modifier.padding(horizontal = 3.dp).inked(ink).clearAndSetSemantics {},
         color = ink.color,
         autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 15.sp),
         style = MaterialTheme.typography.labelLarge,

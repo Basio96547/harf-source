@@ -132,11 +132,13 @@ class Widgets(private val app: Harf) {
     private fun sweep() {
         // قبل أن يُقرأ ترتيبك تبدو كل أداة كأنها أُزيلت.
         val pages = app.vm.pages.ifEmpty { return }
+        // ما أُزيل للتو قد يعود، وله من يحذفه بعد مهلته.
+        if (app.vm.removed != null) return
         val used = (pages.flatten().map { it.tile } + side + listOfNotNull(adding?.tile)).mapNotNull { (it as? WidgetTile)?.id }.toSet()
         for (id in host.appWidgetIds) if (id !in used && info(id) != null) drop(id)
     }
 
-    private fun drop(id: Int) {
+    fun drop(id: Int) {
         views.remove(id)
         host.deleteAppWidgetId(id)
     }
@@ -239,11 +241,12 @@ class Widgets(private val app: Harf) {
         prefs.edit { putString("side", widgetText(tiles)) }
     }
 
-    /** من الرئيسية أو الصفحة الجانبية، ومن النظام معهما. */
+    /** من الرئيسية أو الصفحة الجانبية، ومن النظام بعد أن تمر مهلة التراجع. */
     fun remove(tile: WidgetTile) {
-        app.vm.take(tile)
-        fillSide(side.filter { it.id != tile.id })
-        drop(tile.id)
+        val at = side.indexOfFirst { it.id == tile.id }
+        if (at < 0) return app.vm.take(tile)
+        fillSide(side - side[at])
+        app.vm.lose("أُزيلت الأداة", back = { fillSide(side.take(at) + tile + side.drop(at)) }) { drop(tile.id) }
     }
 }
 

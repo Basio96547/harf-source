@@ -194,7 +194,7 @@ fun EditMode(desk: Desk, layout: Layout, onBackdrop: () -> Unit, onWidgets: (pag
                             val at = board?.pages?.indexOfFirst { it.id == page.id } ?: -1
                             if (board != null && at >= 0 && vm.unlocked()) {
                                 val next = board.dropPage(at)
-                                if (next.pages.size < board.pages.size) vm.keep(next) else view.toast("لا مكان لما فيها في الصفحات الأخرى")
+                                if (next.pages.size < board.pages.size) { vm.keep(next); vm.lose("حُذفت الصفحة", back = { vm.keep(board) }) } else view.toast("لا مكان لما فيها في الصفحات الأخرى")
                             }
                         }
                     }

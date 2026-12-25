@@ -1,14 +1,17 @@
 package app.harf.launcher
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,7 +59,6 @@ import androidx.compose.ui.BiasAbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -64,9 +66,6 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -84,6 +83,7 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -92,7 +92,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.scale
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -147,35 +146,18 @@ class PanelState(private val scope: CoroutineScope, private val travel: Float) {
         closed = true
     }
 
-    /** القائمة تتمرر أولًا، وما زاد عند آخرها يرفع اللوحة. */
-    val connection = object : NestedScrollConnection {
-        override fun onPreScroll(available: Offset, source: NestedScrollSource) =
-            if (source == NestedScrollSource.UserInput && open < 1f) Offset(0f, drag(available.y)) else Offset.Zero
-
-        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
-            if (source == NestedScrollSource.UserInput && available.y < 0) Offset(0f, drag(available.y)) else Offset.Zero
-
-        override suspend fun onPreFling(available: Velocity): Velocity {
-            if (open == 1f) return Velocity.Zero
-            release(available.y)
-            return available
-        }
+    /** تميل نحو الإغلاق مع إيماءة الرجوع. */
+    fun lean(back: Float) {
+        motion?.cancel()
+        closed = false
+        open = 1 - LEAN * back
     }
 
-    /** لقائمة في صفحات الرئيسية نفسها: تتمرر أولًا، وما زاد عند أولها يُنزل اللوحة. */
-    val pull = object : NestedScrollConnection {
-        override fun onPreScroll(available: Offset, source: NestedScrollSource) =
-            if (source == NestedScrollSource.UserInput && open > 0f && available.y != 0f) Offset(0f, drag(available.y)) else Offset.Zero
+    /** لقائمة داخل اللوحة: ما زاد عند آخرها يرفع اللوحة. */
+    val connection = ListEdge({ open < 1f }, { it < 0 }, ::drag, ::release)
 
-        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
-            if (source == NestedScrollSource.UserInput && available.y > 0) Offset(0f, drag(available.y)) else Offset.Zero
-
-        override suspend fun onPreFling(available: Velocity): Velocity {
-            if (open == 0f || available.y == 0f && available.x != 0f) return Velocity.Zero
-            release(available.y)
-            return available
-        }
-    }
+    /** لقائمة في صفحات الرئيسية نفسها: ما زاد عند أولها يُنزل اللوحة. */
+    val pull = ListEdge({ open > 0f }, { it > 0 }, ::drag, ::release)
 }
 
 /** ما يقطعه الإصبع حتى تكتمل اللوحة. */
@@ -206,6 +188,9 @@ fun Panel(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, replyTo:
     var editing by remember { mutableStateOf(false) }
     /** الواي فاي أو البلوتوث، تأخذ قائمته مكان ما تحت الرأس. */
     var near by remember { mutableStateOf<Toggle?>(null) }
+    // مع إشعارات تنتظر يبدأ المشغّل سطرًا واحدًا، فيظهر أولها بلا تمرير. وضغطة تفتحه كاملًا.
+    val crowded = remember(shown) { Notes.cards.isNotEmpty() }
+    var song by remember(shown) { mutableStateOf(false) }
     val commander = rememberCommander(vm)
     val summary = rememberSummary(vm, shown)
     val list = rememberLazyListState()
@@ -227,7 +212,7 @@ fun Panel(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, replyTo:
     if (!shown && near != null) SideEffect { turn(null) }
     fun back() { if (near != null) turn(null) else if (editing) editing = false else panel.settle(false) }
     // يُسجَّل حين تظهر لا حين تُبنى: آخر من يُسجَّل يُسأل أولًا، فلا يذهب الرجوع إلى مجلد مفتوح تحتها.
-    if (shown) BackHandler(onBack = ::back)
+    if (shown) BackLean(lean = { if (near == null && !editing) panel.lean(it) }, stay = { if (near == null && !editing) panel.settle(true) }, back = ::back)
     // الشريط السفلي يكسر الإشعارات التي تمر تحته، لا الخلفية وحدها.
     val under = rememberGlassSource(glass.backdrop(), glass.tilt) { panel.open to list.layoutInfo }
     var strip by remember { mutableIntStateOf(0) }
@@ -255,7 +240,8 @@ fun Panel(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, replyTo:
     ) {
         CompositionLocalProvider(LocalGlassDepth provides depth) {
             LazyColumn(
-                Modifier.fillMaxSize().glassSource(under, behind = glass).imePadding().windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility),
+                Modifier.fillMaxSize().fadesAtTop(WindowInsets.systemBarsIgnoringVisibility.getTop(LocalDensity.current)) { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }
+                    .glassSource(under, behind = glass).imePadding().windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility),
                 list,
                 // آخر إشعار يتمرر حتى يظهر كله فوق الشريط السفلي.
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 18.dp, bottom = 24.dp + with(LocalDensity.current) { strip.toDp() }),
@@ -285,8 +271,7 @@ fun Panel(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, replyTo:
 
                 put("command") { CommandBar(commander, glass, it) }
                 // ما يتحرك بلا توقف لا يعمل وهي مخفية.
-                if (shown) Live.media?.let { media -> put("media") { MediaCard(vm, media, it.animateItem(placementSpec = SETTLE)) } }
-                put("recents") { Recents(vm, glass, it.padding(bottom = 6.dp)) }
+                if (shown) Live.media?.let { media -> put("media") { MediaCard(vm, media, song || !crowded, it.animateItem(placementSpec = SETTLE)) { song = true } } }
                 val notes = Notes.cards
                 val hushed = Notes.hushed
                 fun card(note: Note, group: List<Note> = listOf(note), onUnfold: (() -> Unit)? = null) = put(note.key) {
@@ -342,9 +327,15 @@ fun Panel(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, replyTo:
                         }
                     }
                 }
+                // بعد الإشعارات، فأولها يظهر بلا تمرير ولو كانت أغنية تعمل.
+                put("recents") { Recents(vm, glass, it.animateItem(placementSpec = SETTLE).padding(top = 6.dp)) }
             }
         }
-        NextApps(vm, under, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.tappableElementIgnoringVisibility.only(WindowInsetsSides.Bottom)).onSizeChanged { strip = it.height }, learn = shown) { panel.open }
+        // والجوال بالعرض لا يبقى له إلا القليل.
+        if (LocalWindowInfo.current.containerSize.height > with(LocalDensity.current) { 480.dp.toPx() }) NextApps(
+            // السحب من فوقه يمرر القائمة كالسحب عليها.
+            vm, under, Modifier.align(Alignment.BottomCenter).scrollable(list, Orientation.Vertical, reverseDirection = true).windowInsetsPadding(WindowInsets.tappableElementIgnoringVisibility.only(WindowInsetsSides.Bottom)).onSizeChanged { strip = it.height }, learn = shown,
+        ) { panel.open }
         // مرّ مقبض الصوت إلى الأعلى، فتظهر لوحته مع الأزرار.
         val passed by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.run { isNotEmpty() && none { it.key == LEVELS } } } }
         if (passed) VolumePanel(under, Modifier.align(BiasAbsoluteAlignment(1f, -.4f)))
@@ -408,23 +399,26 @@ private fun Title(glass: GlassSource, text: String, modifier: Modifier, action: 
         if (action != null) GlassButton(glass, action, onClick = onAction)
     }
 
-/** مشغّل [Island] نفسه، فوق ألوان الغلاف. */
+/** مشغّل [Island] نفسه، فوق ألوان الغلاف. وبلا [full] سطر واحد تفتحه الضغطة عبر [onFull]. */
 @Composable
-private fun MediaCard(vm: LauncherViewModel, media: Playing, modifier: Modifier) {
+private fun MediaCard(vm: LauncherViewModel, media: Playing, full: Boolean, modifier: Modifier, onFull: () -> Unit) {
     val context = LocalView.current.context
     val touches = remember { MutableInteractionSource() }
     // غلاف مصغّر إلى بضع نقاط ثم مكبّر: تموّج ألوانه بلا كلفة تمويه.
     val colors = remember(media.art) { media.art?.asAndroidBitmap()?.scale(5, 3)?.asImageBitmap() }
+    val tall by animateDpAsState(if (!full) 76.dp else if (media.duration > 0) 156.dp else 122.dp, spring(dampingRatio = .8f, stiffness = 420f), label = "tall")
     FixedHeight { Box(
-        modifier.jelly(touches, depth = .03f).fillMaxWidth().height(if (media.duration > 0) 156.dp else 122.dp).clip(RoundedCornerShape(26.dp))
+        modifier.jelly(touches, depth = .03f).fillMaxWidth().height(tall).clip(RoundedCornerShape(26.dp))
             .drawBehind {
                 drawRect(NIGHT)
                 if (colors != null) drawImage(colors, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.Low)
                 drawRect(Color.Black, alpha = .55f)
             }
-            .clickable(touches, indication = null) { media.open?.let { context.send(it) } }
+            .clickable(touches, indication = null) { if (!full) onFull() else media.open?.let { context.send(it) } }
             .padding(horizontal = 16.dp, vertical = 14.dp),
-    ) { Player(vm, media) } }
+    ) {
+        AnimatedContent(full, transitionSpec = { swap() }, label = "player") { if (it) Player(vm, media) else PlayerLine(vm, media) }
+    } }
 }
 
 /** آخر ما عُرض، فتبدأ به اللوحة التالية بدل صف يظهر فجأة ويدفع ما تحته. */

@@ -158,8 +158,9 @@ fun LockScreen(
         context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
     }
 
-    fun open(then: () -> Unit = ::home) {
-        scope.launch { lift.animateTo(1f, spring(stiffness = Spring.StiffnessMedium)) }
+    /** [speed] سرعة الإصبع حين رُفع، بمسافات [travel] في الثانية. */
+    fun open(speed: Float = 0f, then: () -> Unit = ::home) {
+        scope.launch { lift.animateTo(1f, spring(stiffness = Spring.StiffnessMedium), speed) }
         onUnlock(then)
     }
 
@@ -173,18 +174,19 @@ fun LockScreen(
                 rememberDraggableState { dy -> scope.follow(lift, (lift.value - dy / travel).coerceIn(0f, 1f)) },
                 Orientation.Vertical,
                 onDragStopped = { velocity ->
-                    if (velocity < -travel || lift.value > .3f && velocity < travel) open()
-                    else lift.animateTo(0f, spring(dampingRatio = .8f, stiffness = Spring.StiffnessMediumLow))
+                    if (velocity < -travel || lift.value > .3f && velocity < travel) open(-velocity / travel)
+                    else lift.animateTo(0f, spring(dampingRatio = .8f, stiffness = Spring.StiffnessMediumLow), -velocity / travel)
                 },
             ),
     ) {
         BackdropImage(backdrop, Modifier.glassSource(glass), tilt, zoom)
         Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = lerp(DIM * (1 - wake.level), 1f, wake.rest)) })
-        StatusLine(vm, Notes.cards.filter { it.isListed(privacy) }, time = null, ink, Modifier.graphicsLayer { alpha = lerp(.6f, 1f, wake.level) * (1 - wake.rest); translationX = nudge() })
+        val island = remember { Animatable(0f) }
+        StatusLine(vm, Notes.cards.filter { it.isListed(privacy) }, time = null, ink, Modifier.behind(island).graphicsLayer { alpha = lerp(.6f, 1f, wake.level) * (1 - wake.rest); translationX = nudge() })
         // والشاشة مضيئة تظهر الموسيقى والمؤقت بين الزاويتين، فلا يتكرران في الجزيرة.
         val barUp = dimmer.state == Dimmer.State.Bright && !placing
         val inIsland = !barUp || Live.power != null || Live.recording != null
-        Island(vm, Modifier.graphicsLayer { alpha = lerp(.7f, 1f, wake.level) * (1 - wake.rest) }, shown = inIsland) { then -> open(then) }
+        Island(vm, Modifier.graphicsLayer { alpha = lerp(.7f, 1f, wake.level) * (1 - wake.rest) }, shown = inIsland, open = island) { then -> open(then = then) }
         // خارج العمود لأنها تبقى مكانها بينما يرتفع الباقي مع الإصبع.
         LockSign(
             kind, guard, phase, { lift.value }, ink, dimmer.state != Dimmer.State.Bright,
@@ -212,13 +214,18 @@ fun LockScreen(
                 .padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Column {
+            // لا ترتفع إلا قليلًا فلا تمر فوق أيقونة القفل، وتختفي قبل أن تبلغها البطاقات.
+            Column(Modifier.graphicsLayer {
+                translationY = lift.value * 104.dp.toPx()
+                alpha = (1 - lift.value * 2.8f).coerceIn(0f, 1f)
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            }) {
                 Clock(vm, now, ink, { wake.level }) { lift.value }
                 val harf = context.applicationContext as Harf
                 val minute by now
-                Glances(harf.charge, harf.status, minute, ink, { then -> open(then) }, Modifier.padding(top = 6.dp))
+                Glances(harf.charge, harf.status, minute, ink, { then -> open(then = then) }, Modifier.padding(top = 6.dp))
             }
-            NoteCards(vm, glass, privacy, { wake.level }, act = { then -> open(then) }, Modifier.weight(1f).fillMaxWidth())
+            NoteCards(vm, glass, privacy, { wake.level }, act = { then -> open(then = then) }, Modifier.weight(1f).fillMaxWidth())
             // الأزرار 56 وتحتها 20 وفوقها فاصلان، وفوق العلامة 10.
             if (hasFinger) Spacer(Modifier.height(sensorRoom(vm.sensorY, taken = WindowInsets.systemBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + 102.dp)))
             Row(
@@ -229,7 +236,7 @@ fun LockScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CornerButton(vm, glass, vm.options.cornerStart) { then -> open(then) }
+                CornerButton(vm, glass, vm.options.cornerStart) { then -> open(then = then) }
                 val hint = rememberGlassInk(glass)
                 val media = Live.media.takeIf { barUp }
                 val timer = Live.timer.takeIf { barUp }
@@ -239,7 +246,7 @@ fun LockScreen(
                     // يبقى آخر ما عُرض حتى يكتمل ذوبانه.
                     val last = remember { arrayOf<Any?>(media, timer) }
                     if (media != null || timer != null) { last[0] = media; last[1] = timer }
-                    if (running) NowBar(vm, glass, last[0] as Playing?, last[1] as Countdown?, Modifier.padding(horizontal = 12.dp)) { then -> open(then) }
+                    if (running) NowBar(vm, glass, last[0] as Playing?, last[1] as Countdown?, Modifier.padding(horizontal = 12.dp)) { then -> open(then = then) }
                     else Hint(
                         if (placing) "اسحب العلامة\nإلى مكان بصمتك" else when (guard) {
                             Guard.Locked -> "اسحب لأعلى للفتح"
@@ -250,7 +257,7 @@ fun LockScreen(
                         hint,
                     )
                 }
-                CornerButton(vm, glass, vm.options.cornerEnd) { then -> open(then) }
+                CornerButton(vm, glass, vm.options.cornerEnd) { then -> open(then = then) }
             }
         }
     }

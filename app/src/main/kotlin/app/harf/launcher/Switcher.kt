@@ -279,8 +279,9 @@ fun Switcher(
                 (1 - settling(enter.value, late = .25f)) * (1 - leave.value) * offered
             }
         }
-        StatusLine(vm, Notes.cards, minute, { glass.inkAt(glass.bounds.copy(bottom = bar.coerceAtLeast(1).toFloat())) })
-        Island(vm)
+        val island = remember { Animatable(0f) }
+        StatusLine(vm, Notes.cards, minute, { glass.inkAt(glass.bounds.copy(bottom = bar.coerceAtLeast(1).toFloat())) }, Modifier.behind(island))
+        Island(vm, open = island)
         GlassMenu(scene, menu) { menu = null }
     }
 }

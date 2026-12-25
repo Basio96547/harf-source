@@ -75,6 +75,9 @@ class Backdrop(val image: ImageBitmap, val light: Boolean, val accent: Color, va
     val soft = Soft(image.asAndroidBitmap())
 }
 
+/** [said] ما يُقال عنه، و[back] تعيده، و[gone] تنهي أمره حين تمر مهلته. */
+class Removed(val said: String, val back: () -> Unit, val gone: () -> Unit)
+
 class LauncherViewModel(private val app: Application) : AndroidViewModel(app) {
     val launcherApps: LauncherApps = app.getSystemService(LauncherApps::class.java)
     private val userManager = app.getSystemService(UserManager::class.java)
@@ -412,7 +415,11 @@ class LauncherViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /** ترتيب يُجرَّب أثناء السحب: يظهر ولا يُحفظ قبل [saveLayout]. */
-    fun show(board: Board) { arranged = board.settle(byKey.keys) }
+    fun show(board: Board) {
+        // تغيير بعد الإزالة ينهي مهلة التراجع، وإلا أعاد الترتيب القديم ومحا التغيير.
+        letGo()
+        arranged = board.settle(byKey.keys)
+    }
 
     fun saveLayout() = prefs.edit { putString("board", layoutText()) }
 
@@ -435,7 +442,41 @@ class LauncherViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /** من الرئيسية وحدها: التطبيق يبقى في الدرج. */
-    fun take(tile: Tile) { if (unlocked()) board?.let { keep(it.take(tile)) } }
+    fun take(tile: Tile) {
+        val before = board
+        if (before == null || !unlocked()) return
+        keep(before.take(tile))
+        lose(
+            when (tile) {
+                is AppTile -> "أُزيل «${entry(tile.key)?.label.orEmpty()}»"
+                is FolderTile -> "أُزيل مجلد «${tile.title}»"
+                is WidgetTile -> "أُزيلت الأداة"
+            },
+            back = { keep(before) },
+            gone = { if (tile is WidgetTile) widgets.drop(tile.id) },
+        )
+    }
+
+    /** ما أُزيل للتو، ويبقى لحظات حتى تعيده [undo]. ولا يُحذف من النظام قبل أن تمر. */
+    var removed by mutableStateOf<Removed?>(null)
+        private set
+
+    fun lose(said: String, back: () -> Unit, gone: () -> Unit = {}) {
+        letGo()
+        removed = Removed(said, back, gone)
+    }
+
+    fun letGo() {
+        val was = removed ?: return
+        removed = null
+        was.gone()
+    }
+
+    fun undo() {
+        val was = removed ?: return
+        removed = null
+        was.back()
+    }
 
     /** إلى الشريط السفلي أو منه إلى أول الصفحات. false إذا كان الشريط ممتلئًا. */
     fun toggleDock(entry: AppEntry): Boolean {
@@ -451,7 +492,9 @@ class LauncherViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** false إن لم يكن النص ترتيبًا سليمًا، ولا يتغير شيء حينها. */
     fun useLayout(text: String): Boolean {
-        arranged = boardOf(text) ?: return false
+        val board = boardOf(text) ?: return false
+        letGo()
+        arranged = board
         settle()
         saveLayout()
         return true

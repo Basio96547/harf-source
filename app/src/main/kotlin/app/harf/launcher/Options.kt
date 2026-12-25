@@ -8,7 +8,7 @@ import androidx.core.content.edit
 
 enum class IconShape(val label: String) { Squircle("سامسونج"), Circle("دائرة"), Rounded("مربع مستدير"), Original("كما صممها التطبيق") }
 
-enum class Gesture(val label: String) { None("لا شيء"), Drawer("درج التطبيقات"), Search("البحث"), Panel("لوحة الإشعارات"), Dim("خفوت الشاشة"), Edit("تحرير الشاشة") }
+enum class Gesture(val label: String) { None("لا شيء"), Drawer("درج التطبيقات"), Panel("لوحة الإشعارات"), Dim("خفوت الشاشة"), Edit("تحرير الشاشة") }
 
 enum class DrawerSort(val label: String) { Name("أبجدي"), Custom("ترتيبي") }
 
@@ -43,7 +43,7 @@ class Options(context: Context) {
     var showNames by saved(true, { getBoolean("showNames", it) }) { putBoolean("showNames", it) }
     /** لا سحب ولا إزالة ولا مجلدات جديدة حتى يُفتح. */
     var locked by saved(false, { getBoolean("locked", it) }) { putBoolean("locked", it) }
-    /** مفاتيح تطبيقات لا تظهر في الرئيسية ولا الدرج ولا البحث ولا المقترحة. */
+    /** مفاتيح تطبيقات لا تظهر في الرئيسية ولا الدرج ولا المقترحة. */
     var hidden by saved(emptySet<String>(), { d -> getStringSet("hidden", d).orEmpty().toSet() }) { putStringSet("hidden", it) }
     var swipeUp by saved(Gesture.Drawer, { d -> gesture("swipeUp", d) }) { putString("swipeUp", it.name) }
     var doubleTap by saved(Gesture.None, { d -> gesture("doubleTap", d) }) { putString("doubleTap", it.name) }
@@ -76,7 +76,10 @@ class Options(context: Context) {
     /** كم تنزل الجزيرة والشريط العلوي عن الموضع الذي يعلنه الجوال للكاميرا، بوحدة dp. */
     var islandDrop by saved(0, { getInt("islandDrop", it) }) { putInt("islandDrop", it) }
 
-    private fun android.content.SharedPreferences.gesture(name: String, or: Gesture) = Gesture.entries.find { it.name == getString(name, null) } ?: or
+    private fun android.content.SharedPreferences.gesture(name: String, or: Gesture) = getString(name, null).let { saved ->
+        // كان في الدرج حقل بحث، ولمن اختار فتحه مباشرة يبقى الدرج.
+        if (saved == "Search") Gesture.Drawer else Gesture.entries.find { it.name == saved } ?: or
+    }
 
     private fun <T> saved(start: T, read: android.content.SharedPreferences.(T) -> T, write: android.content.SharedPreferences.Editor.(T) -> Unit) =
         object : kotlin.properties.ReadWriteProperty<Options, T> {

@@ -50,9 +50,12 @@ val DOCK_ROOM = 28.dp
 val DOCK_BOTTOM = 9.dp
 val DOCK_CORNER = 34.dp
 
-/** الوقوف فوق مركز أيقونة أطول من هذا يصنع مجلدًا. وعند حافتها تفسح المكان بعد لحظة، فلا تهرب ممن يقصد مركزها. */
+/** الوقوف فوق مركز أيقونة أطول من هذا يصنع مجلدًا. */
 private const val FOLD_MS = 420L
-private const val ROOM_MS = 160L
+/** وعند حافتها تفسح المكان بعد أن تقف الإصبع هذه المدة، فلا تهرب ممن يقصد مركزها ولو ببطء. */
+private const val ROOM_MS = 280L
+/** ما دون هذا اهتزاز يد لا حركة. */
+private val STILL = 6.dp
 private const val TURN_MS = 450L
 /** صفحة جديدة بعد الأخيرة تحتاج وقوفًا أطول من التقليب، فلا تُصنع سهوًا. */
 private const val NEW_PAGE_MS = 1_000L
@@ -299,7 +302,15 @@ class Desk(
     /** ما دامت محمولة تُفسح لها البقية أولًا بأول، والوقوف عند الحافة يقلب الصفحة. */
     suspend fun follow(icon: Carried) = coroutineScope {
         launch {
-            snapshotFlow { if (icon.held && !pager.isScrollInProgress) over(icon) else null }.collectLatest { over ->
+            val still = STILL.value * view.resources.displayMetrics.density
+            var stood = icon.at
+            snapshotFlow {
+                val over = if (icon.held && !pager.isScrollInProgress) over(icon) else null
+                // كل حركة تبدأ مهلة إفساح المكان من جديد.
+                val moves = over is Over.InCell && over.taken && over.onto == null
+                if (moves && (icon.at - stood).getDistance() > still) stood = icon.at
+                over to stood.takeIf { moves }
+            }.collectLatest { (over) ->
                 icon.into = null
                 when (over) {
                     is Over.Outside -> folder?.close()

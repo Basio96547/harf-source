@@ -41,6 +41,7 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.gestures.Orientation
@@ -189,6 +190,8 @@ class Takeover : AccessibilityService() {
     private var popups by mutableStateOf<View?>(null)
     // هنا لا داخل Strip: نافذة الإشعار والجزيرة تبقى إن أُعيد بناء الشريط مع دوران الشاشة.
     private var island by mutableStateOf(false)
+    /** كم اتسعت الجزيرة، وهي في نافذة والشريط العلوي في أخرى. */
+    private val islandOpen = Animatable(0f)
     private var card by mutableStateOf(false)
     /** وقت آخر وصول قُبل لبطاقة. */
     private var passed by mutableLongStateOf(0L)
@@ -617,7 +620,7 @@ class Takeover : AccessibilityService() {
         AnimatedVisibility(barIsOurs && seen, enter = fadeIn(tween(160)), exit = ExitTransition.None) {
             val minute by rememberMinute()
             val ink by animateColorAsState(if (overLight == true) Color.Black else Color.White, tween(180), label = "bar ink")
-            CompositionLocalProvider(LocalBarIsOurs provides true) { StatusLine(vm, Notes.cards, minute, { ink }) }
+            CompositionLocalProvider(LocalBarIsOurs provides true) { StatusLine(vm, Notes.cards, minute, { ink }, Modifier.behind(islandOpen)) }
         }
 
         val live = Live.now
@@ -692,7 +695,7 @@ class Takeover : AccessibilityService() {
         val tall = windows.maximumWindowMetrics.bounds.height() / resources.displayMetrics.density
         BackdropImage(backdrop, Modifier.graphicsLayer { alpha = 0f }.wrapContentHeight(Alignment.Top, unbounded = true).height(tall.dp).glassSource(glass), { Offset.Zero }) { 0f }
         // النافذة تفرض ارتفاعها على ما فيها مباشرة، فبلا wrapContentHeight تنزل الجزيرة إلى وسطها.
-        Island(vm, Modifier.wrapContentHeight(Alignment.Top).preferredFrameRate(FrameRateCategory.High), shown = island(), outside = outside, onBounds = { pill = it })
+        Island(vm, Modifier.wrapContentHeight(Alignment.Top).preferredFrameRate(FrameRateCategory.High), shown = island(), outside = outside, onBounds = { pill = it }, open = islandOpen)
         Box(Modifier.fillMaxWidth(), Alignment.TopCenter) {
             Banner(
                 vm, glass, quiet = false,

@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +24,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -137,9 +139,18 @@ private fun Drop(
     val fall = remember { Animatable(0f) }
     val spread = remember { Animatable(0f) }
     val pull = remember { Animatable(0f) }
+    /** ارتفاعها وما فوقها، فلا يبقى منها شيء حين تخرج. */
+    var tall by remember { mutableFloatStateOf(0f) }
     var held by remember { mutableStateOf(false) }
+    /** سرعة الإصبع التي قذفتها لأعلى، وnull إن خرجت وحدها. */
+    var thrown by remember { mutableStateOf<Float?>(null) }
 
     suspend fun leave() {
+        // المقذوفة تكمل طريقها من تحت الإصبع كما هي، ولا تنكمش في مكانها أولًا.
+        thrown?.let { speed ->
+            pull.animateTo(-tall, spring(stiffness = 500f), speed)
+            return onGone()
+        }
         spread.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
         fall.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
         onGone()
@@ -174,13 +185,14 @@ private fun Drop(
                 onDragStarted = { held = true },
                 onDragStopped = { velocity ->
                     held = false
-                    if (pull.value < -20 * dp || velocity < -600 * dp) onLeave()
+                    if (pull.value < -20 * dp || velocity < -600 * dp) { thrown = velocity.coerceAtMost(0f); onLeave() }
                     else {
                         if (pull.value > 22 * dp) onExpand(true)
-                        pull.animateTo(0f, spring(dampingRatio = .55f, stiffness = 420f))
+                        pull.animateTo(0f, spring(dampingRatio = .55f, stiffness = 420f), velocity * if (velocity > 0) .45f else 1f)
                     }
                 },
             )
+            .onSizeChanged { tall = it.height + 140 * dp }
             .layout { measurable, constraints ->
                 val width = lerp(74.dp.toPx(), constraints.maxWidth.toFloat(), spread.value.coerceIn(0f, 1f)).roundToInt()
                 val card = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
