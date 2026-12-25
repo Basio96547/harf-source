@@ -170,6 +170,9 @@ class Takeover : AccessibilityService() {
         /** القفل قد يكتمل بعد آخر حدث يصل إلى الخدمة، وشاشة قفلنا تعرفه. */
         fun checkLock() { running?.checkLock() }
 
+        /** توقف الخدمة نفسها، ولا يحتاج إذنًا. */
+        fun stop() { running?.disableSelf() }
+
         /** تُعاد لوحة النظام حتى أول لمسة على شريطنا بعدها. */
         fun lendShade() { running?.run { lent = true; guard() } }
         // لـ[readFacts].
@@ -330,6 +333,7 @@ class Takeover : AccessibilityService() {
         // حدث كان في الطريق حين أُوقفت.
         if (running !== this) return Shell.block(0)
         val stops = Shell.stopsShade && Shell.ready
+        if (stops) Shell.arm(this, true)
         val shade = stops && Notes.heard && !locked && !ringing && !inCall && !lent && Notes.ringing.isEmpty()
         shadeIsOurs = shade
         barIsOurs = shade && overLight != null && harf.vm.options.barOverApps
@@ -767,7 +771,7 @@ val samsung get() = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
 val takeoverName get() = if (samsung) "حرف بدل سامسونج" else "حرف بدل واجهة الجوال"
 
 /** بالإذن الاختياري تعمل الخدمة وتتوقف من هنا، وإلا فمن إعدادات إمكانية الوصول، ولا يسمح أندرويد بفتح صفحتها مباشرة. */
-suspend fun Context.toggleTakeover() {
+suspend fun Context.toggleTakeover(off: Boolean = false) {
     if (!mayWriteSettings) {
         if (!Takeover.on) toast((if (samsung) "التطبيقات المثبتة، ثم " else "اختر ") + getString(R.string.takeover_label))
         return tryStart(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), "تعذّر فتح الإعدادات")
@@ -782,7 +786,7 @@ suspend fun Context.toggleTakeover() {
     val wasOn = Takeover.on
     write(others)
     // خدمة تعطلت تبقى مسجلة كأنها تعمل، ولا يشغّلها النظام ثانية حتى يراها أُوقفت.
-    if (!wasOn) { delay(300); write(others + me.flattenToString()) }
+    if (!wasOn && !off) { delay(300); write(others + me.flattenToString()) }
 }
 
 /** الإعدادات المقيدة: أندرويد يمنع إمكانية الوصول عما ثُبّت من ملف حتى تسمح به من هذه الصفحة. */

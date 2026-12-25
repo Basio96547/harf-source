@@ -142,7 +142,8 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
     var setup by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf(false) }
     val offersSetup = vm.missing.isNotEmpty() && !vm.setupHidden
-    val hasPrompt = offersSetup || !isDefaultHome
+    val shizukuStopped = rememberStopNotice(vm)
+    val hasPrompt = offersSetup || !isDefaultHome || shizukuStopped
     /** الصفحة التي تُضاف إليها الأداة المختارة. */
     var widgetsFor by remember { mutableStateOf<Int?>(null) }
     val view = LocalView.current
@@ -252,7 +253,8 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
                 val filled by remember { derivedStateOf { vm.apps != null && vm.board != null } }
                 if (filled) {
                     Pages(desk, layout, isDefaultHome, {
-                        if (offersSetup) GlassButton(glass, "شغّل $takeoverName") { setup = true }
+                        if (shizukuStopped) GlassButton(glass, "توقف Shizuku وعادت ${if (samsung) "واجهة سامسونج" else "واجهة الجوال"}") { Shell.arm(view.context, false); vm.detours++; view.context.openShizuku() }
+                        else if (offersSetup) GlassButton(glass, "شغّل $takeoverName") { setup = true }
                         else if (hasPrompt) GlassButton(glass, "اجعله شاشتك الرئيسية", onClick = onRequestDefault)
                     }, ::act) { at ->
                         desk.menu = Menu(at) { HomeItems(vm, { desk.editing = true }, { settings = true }, { setup = true }) { cleaning = true } }

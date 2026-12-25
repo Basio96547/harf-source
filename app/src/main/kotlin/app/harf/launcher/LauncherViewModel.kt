@@ -120,6 +120,21 @@ class LauncherViewModel(private val app: Application) : AndroidViewModel(app) {
     /** شغّلتَ [Takeover] ولم توقفها. */
     var takesOver = prefs.getBoolean("takesOver", false)
         set(value) { field = value; prefs.edit { putBoolean("takesOver", value) } }
+    /** ما لم يعد من [giveBack]: null قبل أن يُطلب، وفارغة إن عاد كل شيء. */
+    var notGivenBack by mutableStateOf<List<String>?>(null)
+        private set
+    var givingBack by mutableStateOf(false)
+        private set
+
+    fun giveBack() {
+        if (givingBack) return
+        givingBack = true
+        notGivenBack = null
+        viewModelScope.launch {
+            try { notGivenBack = getApplication<Harf>().giveBack() } finally { givingBack = false }
+        }
+    }
+
     private var hintDismissed by mutableStateOf(prefs.getBoolean("notesHintDismissed", false))
     val showNotesHint get() = !hasNotesAccess && !hintDismissed
     /** مركز علامة البصمة من أعلى الشاشة. */

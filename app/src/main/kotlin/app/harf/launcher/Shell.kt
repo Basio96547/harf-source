@@ -66,14 +66,25 @@ object Shell {
     var stopsShade by mutableStateOf(false)
         private set
 
+    /** كان حرف يحل محل الواجهة وShizuku يعمل، ولم يُضغط تنبيه توقفه بعد. */
+    var armed by mutableStateOf(false)
+        private set
+    fun arm(context: Context, on: Boolean) {
+        if (armed == on) return
+        armed = on
+        prefs(context).edit { putBoolean("armed", on) }
+    }
+
     private lateinit var button: PowerButton
 
     fun start(context: Context, button: PowerButton) {
         this.button = button
         stopsShade = prefs(context).getBoolean("blocks", true)
+        armed = prefs(context).getBoolean("armed", false)
         val version = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt()
         val args = Shizuku.UserServiceArgs(ComponentName(context, ShellService::class.java)).daemon(false).processNameSuffix("shell").version(version)
-        fun gone() { service = null; forgets = false; button.connect(null) }
+        // [Takeover] لا يسمع بتوقف Shizuku ولا بعودته، فيُخبر: تعود المنبثقات وحافة النظام، أو يعود المنع.
+        fun gone() { service = null; forgets = false; button.connect(null); Takeover.notesChanged() }
         val link = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, binder: IBinder) {
                 service = IShell.Stub.asInterface(binder)
@@ -81,6 +92,7 @@ object Shell {
                 try { service?.speedUp(name.packageName) } catch (_: RemoteException) { }
                 button.connect(service)
                 checkBoot(context)
+                Takeover.notesChanged()
             }
             override fun onServiceDisconnected(name: ComponentName) { gone() }
         }
@@ -160,6 +172,13 @@ object Shell {
         if (!stopsShade && !block(0).await()) return context.toast("لا يسمح هذا الجوال بمنع واجهته")
         stopsShade = !stopsShade
         prefs(context).edit { putBoolean("blocks", stopsShade) }
+    }
+
+    /** يطفئ المنع ويُبقيه مطفأ، ولو كان Shizuku متوقفًا. */
+    fun releaseShade(context: Context) {
+        stopsShade = false
+        prefs(context).edit { putBoolean("blocks", false) }
+        arm(context, false)
     }
 
     private val alive = Binder()
