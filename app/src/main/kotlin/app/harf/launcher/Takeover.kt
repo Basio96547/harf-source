@@ -249,6 +249,8 @@ class Takeover : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
+        // تبقى متصلة بلا شيء: لا شريط ولا منع ولا حواف.
+        if (harf.safe) return
         on = true
         running = this
         harf.vm.takesOver = true
@@ -373,6 +375,7 @@ class Takeover : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (running !== this) return
         checkLock()
         val app = event.packageName?.toString() ?: return
         val name = event.className?.toString().orEmpty()

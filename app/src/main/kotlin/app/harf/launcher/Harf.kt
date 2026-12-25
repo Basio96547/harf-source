@@ -41,6 +41,9 @@ class Harf : Application(), ViewModelStoreOwner {
         ViewModelProvider(this, ViewModelProvider.AndroidViewModelFactory(this))[LauncherViewModel::class.java]
     }
 
+    /** وضع الأمان: لا يُشغَّل من حرف إلا شاشته البسيطة. */
+    var safe = false
+        private set
     val dimmer by lazy { Dimmer(this) }
     val powerButton by lazy { PowerButton(this) }
     val status by lazy { PhoneStatus(this) }
@@ -160,6 +163,9 @@ class Harf : Application(), ViewModelStoreOwner {
 
     override fun onCreate() {
         super.onCreate()
+        // قبل كل ما قد يكون سبب العطل.
+        safe = startsSafe()
+        if (safe) return standDown()
         alwaysMove()
         powerButton.reset()
         Shell.start(this, powerButton)

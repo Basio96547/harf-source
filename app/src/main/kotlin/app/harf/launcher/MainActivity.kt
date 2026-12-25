@@ -23,6 +23,8 @@ private const val RESTORE_MS = 5_000L
 
 class MainActivity : ComponentActivity() {
     private val vm get() = (application as Harf).vm
+    /** معه لا يُلمس [vm] في أي دالة هنا. */
+    private val safe get() = (application as Harf).safe
     private val roleManager by lazy { getSystemService(RoleManager::class.java) }
     private var wasHidden = true
     private var askedAt = 0L
@@ -34,6 +36,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (safe) return showSafeHome()
         Frames.watch(this) { Frames.home }
         vm.load() // تغيير لغة الجهاز يعيد إنشاء الشاشة، فتُقرأ الأسماء من جديد.
         setContent {
@@ -50,6 +53,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (safe) return
         hideStatusBar()
         // سحبة سريعة من حافة الشاشة تبقى للوحتنا، ولا يفتح بها النظام لوحته. لكن شريطه يظهر معها لحظات.
         WindowCompat.getInsetsController(window, window.decorView).systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -64,16 +68,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onKeyDown(code: Int, event: KeyEvent) = VolumeKeys.take(this, event) || super.onKeyDown(code, event)
-    override fun onKeyUp(code: Int, event: KeyEvent) = VolumeKeys.take(this, event) || super.onKeyUp(code, event)
+    override fun onKeyDown(code: Int, event: KeyEvent) = !safe && VolumeKeys.take(this, event) || super.onKeyDown(code, event)
+    override fun onKeyUp(code: Int, event: KeyEvent) = !safe && VolumeKeys.take(this, event) || super.onKeyUp(code, event)
 
     override fun onStart() {
         super.onStart()
-        vm.widgets.start()
+        if (!safe) vm.widgets.start()
     }
 
     override fun onStop() {
         super.onStop()
+        if (safe) return
         vm.widgets.stop()
         // أُطفئت والرئيسية ظاهرة: تُجهَّز شاشة القفل قبل أن يصل خبر الشاشة.
         (application as Harf).checkScreen()
@@ -83,7 +88,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        vm.widgets.forget()
+        if (!safe) vm.widgets.forget()
     }
 
     // إعداد الأداة يفتحه النظام نيابة عن حرف، ولا يعيد جوابه إلا هنا.
@@ -91,12 +96,12 @@ class MainActivity : ComponentActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        vm.widgets.onResult(this, requestCode, resultCode == RESULT_OK)
+        if (!safe) vm.widgets.onResult(this, requestCode, resultCode == RESULT_OK)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (!intent.hasCategory(Intent.CATEGORY_HOME)) return
+        if (safe || !intent.hasCategory(Intent.CATEGORY_HOME)) return
         // إيماءة الرئيسية فوق شاشة قفل حرف: يُطلب الفتح مباشرة، فلا يظهر قفل ثانٍ خلفها.
         if (keyguard.isKeyguardLocked) keyguard.requestDismissKeyguard(this, null)
         // الرجوع من تطبيق يبقى على صفحته، كما في الآيفون.

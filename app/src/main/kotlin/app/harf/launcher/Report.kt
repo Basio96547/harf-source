@@ -153,6 +153,7 @@ suspend fun Context.readFacts(vm: LauncherViewModel): List<Section> {
             "الجوال يعمل منذ ${lasted(SystemClock.elapsedRealtime())}، وحرف منذ ${lasted(SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime())}",
             "ذاكرة حرف: ${Debug.getPss() / 1024} MB",
             "توفير الطاقة: ${if (power.isPowerSaveMode) "يعمل" else "متوقف"}",
+            "وضع الأمان: ${if (wentSafe) "فُتح" else "لم يُفتح"} في هذه النسخة",
             "تجهيز كود حرف: ${Shell.compiled(this@readFacts) ?: "لا يُعرف بلا Shizuku"}",
         ) + exits()
         val place = listOf(
