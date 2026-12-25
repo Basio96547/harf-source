@@ -45,9 +45,12 @@ fun rememberStopNotice(vm: LauncherViewModel): Boolean {
         // المكالمة والرنين لا يخبران Compose، فيُسأل عنهما ما دام التنبيه واردًا.
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
+                val link = Shell.link(context)
+                // أوقفتَ حرف، أو حذفتَ Shizuku، أو يعمل بلا إذن: لا شيء يُنتظر حتى ترجع إلى الرئيسية.
+                if (!vm.takesOver || link != Link.Stopped) { show = false; break }
                 val busy = context.keyguard.isKeyguardLocked || context.audio.mode != AudioManager.MODE_NORMAL ||
                     context.isRinging || Notes.ringing.isNotEmpty() || Shizuku.pingBinder()
-                show = stopNotice(Shell.armed, vm.takesOver, Shell.stopsShade, Shell.link(context), busy)
+                show = stopNotice(Shell.armed, vm.takesOver, Shell.stopsShade, link, busy)
                 delay(LOOK_MS)
             }
         }

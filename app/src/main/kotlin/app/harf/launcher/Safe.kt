@@ -47,6 +47,12 @@ fun Context.startsSafe(): Boolean {
     val build = build
     val now = System.currentTimeMillis()
     system.setProcessStateSummary("$build $now".toByteArray())
+    val next = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+        // نافذة «توقف التطبيق» قد تبقى دقائق، والنظام يكتب وقت إغلاقها، فيبدو تشغيلًا طويلًا. فيُترك له وقت العطل نفسه.
+        try { system.setProcessStateSummary("$build $now ${System.currentTimeMillis()}".toByteArray()) } catch (_: RuntimeException) { }
+        next?.uncaughtException(thread, error)
+    }
     if (safety.getLong("safe", 0) == build) return true
     val runs = system.getHistoricalProcessExitReasons(packageName, 0, RUNS).filter { it.processName == packageName }.mapNotNull(::runOf)
     if (!mustBeSafe(runs, build, safety.getLong("retried", 0), now)) return false
@@ -55,9 +61,14 @@ fun Context.startsSafe(): Boolean {
 }
 
 private fun runOf(exit: ApplicationExitInfo): Run? {
-    val (build, started) = exit.processStateSummary?.decodeToString()?.split(' ')?.takeIf { it.size == 2 } ?: return null
     val crashed = exit.reason == ApplicationExitInfo.REASON_CRASH || exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE || exit.reason == ApplicationExitInfo.REASON_ANR
-    return Run(build.toLongOrNull() ?: return null, started.toLongOrNull() ?: return null, exit.timestamp, crashed)
+    return runOf(exit.processStateSummary?.decodeToString().orEmpty(), exit.timestamp, crashed)
+}
+
+/** [summary] ما تركته العملية: التثبيت ومتى بدأت، ومتى تعطلت إن تعطلت. وnull لما لم يتركه حرف. */
+fun runOf(summary: String, ended: Long, crashed: Boolean): Run? {
+    val left = summary.split(' ').map { it.toLongOrNull() ?: return null }
+    return if (left.size < 2) null else Run(left[0], left[1], left.getOrNull(2) ?: ended, crashed)
 }
 
 /** ما قد يبقى في الجوال من قبل العطل. منع الواجهة يزول وحده مع العملية. */
@@ -80,6 +91,7 @@ fun Activity.tryAgain() {
         putLong("retried", System.currentTimeMillis())
         remove("safe")
     }
-    startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+    // بلا اسم الشاشة: باسمها يفتحها النظام في مهمة عادية بجانب الرئيسية، فتصير اثنتين.
+    startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
     Process.killProcess(Process.myPid())
 }

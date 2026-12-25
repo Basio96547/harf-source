@@ -1,6 +1,8 @@
 package app.harf.launcher
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,6 +40,16 @@ class SafeTest {
         val stopped = run(DAY + 5_000, crashed = false)
         assertFalse(safe(run(DAY), stopped, now = DAY + 10_000))
         assertTrue(safe(run(DAY), stopped, run(DAY + 8_000), now = DAY + 12_000))
+    }
+
+    @Test
+    fun openCrashDialogIsNotAHealthyRun() {
+        // عطل بعد ثانيتين، وأُغلقت نافذة «توقف التطبيق» بعد ثلاث دقائق.
+        val first = runOf("$BUILD $DAY ${DAY + 2_000}", DAY + 3 * MIN, crashed = true)
+        assertEquals(Run(BUILD, DAY, DAY + 2_000, true), first)
+        assertTrue(mustBeSafe(listOfNotNull(first, run(DAY + 4 * MIN)), BUILD, 0, DAY + 5 * MIN))
+        assertEquals(DAY + 9, runOf("$BUILD $DAY", DAY + 9, crashed = false)?.died)
+        assertNull(runOf("", DAY, crashed = true))
     }
 
     @Test

@@ -268,6 +268,8 @@ class Takeover : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        // أوقفتَها أنت في وضع الأمان، فلا تعود بعده ([restoreTakeover]). ولا يُلمس [LauncherViewModel] فيه.
+        if (harf.safe) getSharedPreferences("launcher", MODE_PRIVATE).edit { putBoolean("takesOver", false) }
         // أُوقفت قبل أن يكتمل اتصالها.
         if (!on) return super.onUnbind(intent)
         on = false
