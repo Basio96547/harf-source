@@ -1,0 +1,9 @@
+# يجهّز أندرويد هذا الكود مسبقًا بدل ترجمته أثناء الاستعمال. يُطبَّق ليلًا والجوال على الشاحن، أو فورًا عبر Shizuku.
+HSPLapp/harf/launcher/**->**(**)**
+Lapp/harf/launcher/**;
+HSPLandroidx/compose/**->**(**)**
+Landroidx/compose/**;
+HSPLkotlinx/coroutines/**->**(**)**
+Lkotlinx/coroutines/**;
+HSPLandroidx/collection/**->**(**)**
+Landroidx/collection/**;

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">حرف</string>
+    <string name="takeover_label">حرف بدل واجهة الجوال</string>
+    <string name="takeover_about">يضع حرف شاشاته مكان شاشات الجوال: آخر التطبيقات، واللوحة النازلة من أعلى الشاشة، والإشعار الواصل، وجزيرة الموسيقى والتسجيل، ولوحة الحافة، وفقاعات المحادثات.\n\nيعرف اسم التطبيق الظاهر فقط. لا يقرأ ما في الشاشة ولا ما تكتبه، ولا يضغط شيئًا عنك إلا القفل ولقطة الشاشة حين تطلبهما، ولا يرسل شيئًا خارج جوالك.</string>
+    <color name="icon_background">#E0452F</color>
+    <color name="backdrop_edge">#060E18</color>
+    <style name="Theme.Harf" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/backdrop_edge</item>
+    </style>
+    <!-- التطبيق يبقى ظاهرًا خلف اللوحة حتى تغطيه. -->
+    <style name="Theme.Harf.Shade">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+    </style>
+</resources>

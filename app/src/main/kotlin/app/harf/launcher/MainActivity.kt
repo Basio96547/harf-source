@@ -1,0 +1,104 @@
+package app.harf.launcher
+
+import android.app.role.RoleManager
+import android.content.Intent
+import android.os.Bundle
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
+import androidx.compose.runtime.LaunchedEffect
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** أقصر من أن يقرأ أحد السؤال ويرفضه. */
+private const val SILENT_MS = 600L
+private const val RESTORE_MS = 5_000L
+
+class MainActivity : ComponentActivity() {
+    private val vm get() = (application as Harf).vm
+    private val roleManager by lazy { getSystemService(RoleManager::class.java) }
+    private var wasHidden = true
+    private var askedAt = 0L
+    // بعد «لا تسأل ثانية» يغلق أندرويد طلبه فورًا بلا أن يظهر، فيبدو الزر معطلًا. حينها تُفتح صفحة الاختيار نفسها.
+    private val roleRequest = registerForActivityResult(StartActivityForResult()) {
+        if (!roleManager.isRoleHeld(RoleManager.ROLE_HOME) && SystemClock.uptimeMillis() - askedAt < SILENT_MS)
+            tryStart(Intent(Settings.ACTION_HOME_SETTINGS), "تعذّر فتح الإعدادات")
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        vm.load() // تغيير لغة الجهاز يعيد إنشاء الشاشة، فتُقرأ الأسماء من جديد.
+        setContent {
+            val backdrop = vm.backdrop ?: return@setContent
+            LaunchedEffect(backdrop.light) { enableEdgeToEdge(backdrop.light) }
+            HarfTheme(backdrop.light, vm.solidGlass) {
+                HomeScreen(vm, backdrop, isDefaultHome = Part.Home !in vm.missing) {
+                    askedAt = SystemClock.uptimeMillis()
+                    roleRequest.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        hideStatusBar()
+        // سحبة سريعة من حافة الشاشة تبقى للوحتنا، ولا يفتح بها النظام لوحته. لكن شريطه يظهر معها لحظات.
+        WindowCompat.getInsetsController(window, window.decorView).systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        wasHidden = false
+        vm.opened = null
+        Shell.look()
+        vm.checkNotesAccess()
+        lifecycleScope.launch {
+            // بعد تشغيل الجوال يبدأها النظام وحده خلال ثوانٍ.
+            delay(RESTORE_MS)
+            (application as Harf).restoreTakeover()
+        }
+    }
+
+    override fun onKeyDown(code: Int, event: KeyEvent) = VolumeKeys.take(this, event) || super.onKeyDown(code, event)
+    override fun onKeyUp(code: Int, event: KeyEvent) = VolumeKeys.take(this, event) || super.onKeyUp(code, event)
+
+    override fun onStart() {
+        super.onStart()
+        vm.widgets.start()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        vm.widgets.stop()
+        // أُطفئت والرئيسية ظاهرة: تُجهَّز شاشة القفل قبل أن يصل خبر الشاشة.
+        (application as Harf).checkScreen()
+        wasHidden = true
+        if (!getSystemService(PowerManager::class.java).isInteractive) vm.entrance++
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        vm.widgets.forget()
+    }
+
+    // إعداد الأداة يفتحه النظام نيابة عن حرف، ولا يعيد جوابه إلا هنا.
+    @Suppress("DEPRECATION")
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        vm.widgets.onResult(this, requestCode, resultCode == RESULT_OK)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (!intent.hasCategory(Intent.CATEGORY_HOME)) return
+        // إيماءة الرئيسية فوق شاشة قفل حرف: يُطلب الفتح مباشرة، فلا يظهر قفل ثانٍ خلفها.
+        if (keyguard.isKeyguardLocked) keyguard.requestDismissKeyguard(this, null)
+        // الرجوع من تطبيق يبقى على صفحته، كما في الآيفون.
+        else if (!wasHidden) vm.homePresses++
+    }
+}

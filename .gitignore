@@ -23,3 +23,6 @@ captures/
 
 # نموذج الصوت: 115 ميغابايت، أكبر من حد GitHub للملف الواحد
 app/src/main/assets/ear.onnx
+
+# ما يصنعه Python
+__pycache__/
