@@ -140,6 +140,7 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
     var searching by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var setup by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf(false) }
     val offersSetup = vm.missing.isNotEmpty() && !vm.setupHidden
     val hasPrompt = offersSetup || !isDefaultHome
     /** الصفحة التي تُضاف إليها الأداة المختارة. */
@@ -163,9 +164,14 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
         desk.rest()
         settings = false
         setup = false
+        report = false
         widgetsFor = null
         launch { drawer.settle(false) }
         panel.settle(false)
+    }
+    LaunchedEffect(pager) {
+        snapshotFlow { if (away.clock.isRunning) Move.Open else if (showPanel) Move.Panel else if (showDrawer) Move.Drawer else if (pager.isScrollInProgress) Move.Pages else null }
+            .collect { Frames.home = it }
     }
     LifecycleStartEffect(panel) { onStopOrDispose { panel.shut(); drawer.shut() } }
     LaunchedEffect(desk.editing) { desk.edit.animateTo(if (desk.editing) 1f else 0f, spring(dampingRatio = .86f, stiffness = 300f)) }
@@ -255,14 +261,15 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
                 }
             }
         }
-        val still = !showPanel && !showDrawer && !showEdit && !settings && !setup
+        val still = !showPanel && !showDrawer && !showEdit && !settings && !setup && !report
         val ready = rememberReady(still) { pager.isScrollInProgress || entrance.left > 0f || away.clock.value > 0f }
         if (showPanel || ready) Panel(vm, glass, panel, shown = showPanel)
         if (showDrawer) Drawer(vm, glass, drawer, searching)
         StatusLine(vm, Notes.cards, minute, { ink }, enters = vm.entrance)
         Island(vm)
         if (cleaning) Cleanup(vm, scene) { cleaning = false }
-        if (settings) HomeSettings(vm, scene) { settings = false }
+        if (settings) HomeSettings(vm, scene, onReport = { settings = false; report = true }) { settings = false }
+        if (report) ReportSheet(vm, scene) { report = false }
         if (setup) Setup(vm, scene, onRequestDefault) { setup = false }
         widgetsFor?.let { page ->
             WidgetPicker(vm, scene, onPick = { tile ->

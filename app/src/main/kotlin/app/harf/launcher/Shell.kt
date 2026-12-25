@@ -204,6 +204,10 @@ object Shell {
     suspend fun paired() = asked { paired() }
     suspend fun link(device: Paired, on: Boolean) = asked { link(device.address, on) } == true
 
+    // لـ[readFacts]، وnull إن رفض الجوال أو كان Shizuku متوقفًا.
+    suspend fun blocked() = asked { blocked() }?.takeIf { it >= 0 }
+    suspend fun compiled(context: Context) = asked { compiled(context.packageName) }
+
     suspend fun close(app: AppEntry): Boolean = withContext(Dispatchers.IO) {
         try { service?.close(app.component.packageName) == true } catch (_: RemoteException) { false }
     }

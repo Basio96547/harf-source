@@ -49,6 +49,7 @@ class ShadeActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Frames.watch(this) { Move.Shade }
         stillWindow()
         replyTo = intent.getStringExtra(REPLY_TO)
         if (harf.vm.apps == null) harf.vm.load()

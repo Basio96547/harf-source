@@ -90,7 +90,7 @@ val ISLAND_DROPS = -8..16
 
 /** إعدادات الشاشة الرئيسية كلها. */
 @Composable
-fun HomeSettings(vm: LauncherViewModel, glass: GlassSource, onClose: () -> Unit) {
+fun HomeSettings(vm: LauncherViewModel, glass: GlassSource, onReport: () -> Unit, onClose: () -> Unit) {
     val options = vm.options
     val view = LocalView.current
     DisposableEffect(Unit) { onDispose(vm::forgetShapes) }
@@ -137,6 +137,7 @@ fun HomeSettings(vm: LauncherViewModel, glass: GlassSource, onClose: () -> Unit)
         item(key = "over") { Group("فوق التطبيقات", ink) { OverItems(vm, ink) } }
         item(key = "phone") { Group("الجوال", ink) { PhoneItems(vm, ink) } }
         item(key = "backup") { Group("نسخة من الترتيب", ink) { BackupRow(vm, glass, ink) } }
+        item(key = "report") { Group("تقرير حرف", ink) { Tap("افتح التقرير", ink, detail = "ما يعمل في جوالك وما لا يعمل، في نص واحد تنسخه", action = onReport) } }
     }
 }
 

@@ -67,6 +67,7 @@ class LockActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Frames.watch(this) { Move.Lock }
         setTurnScreenOn(intent.getBooleanExtra(WAKE, false))
         if (vm.apps == null) vm.load()
         registerReceiver(userPresent, IntentFilter(Intent.ACTION_USER_PRESENT))

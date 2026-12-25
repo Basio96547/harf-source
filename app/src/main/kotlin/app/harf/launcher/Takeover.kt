@@ -172,6 +172,13 @@ class Takeover : AccessibilityService() {
 
         /** تُعاد لوحة النظام حتى أول لمسة على شريطنا بعدها. */
         fun lendShade() { running?.run { lent = true; guard() } }
+        // لـ[readFacts].
+        /** ما طُلب من النظام منعه الآن، بقيم [Shell.block]. */
+        val asked get() = running?.asked ?: 0
+        /** كم لمسة متتالية أخذها النظام من حافتنا السفلية. */
+        val lost get() = running?.losses ?: 0
+        val seesLight get() = running?.overLight != null
+
         /** لوحة النظام ممنوعة أو نوافذه المنبثقة، فلا تنبثق منه مكالمة ولا منبه. */
         fun hidesSystem(context: Context) = running != null && Shell.ready && Shell.stopsShade || !context.systemPopups
     }
@@ -200,6 +207,7 @@ class Takeover : AccessibilityService() {
     private var stage: SwipeStage? = null
     /** أخذ النظام لمسة من حافتنا مرتين متتاليتين: هذا الجوال لا يقبل المنع، فتبقى إيماءاته. */
     private var losses = 0
+    private var asked = 0
     /** آخر التطبيقات بترتيبها حين بدأ التنقل بينها، والظاهر منها الآن. */
     private var trail = emptyList<AppEntry>()
     private var trailAt = 0
@@ -328,7 +336,8 @@ class Takeover : AccessibilityService() {
         // تطبيق مثبّت على الشاشة لا يُخرج منه إلا بإيماءة النظام.
         val pinned = getSystemService(ActivityManager::class.java).lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
         val gestures = stops && swipes && !locked && !pinned && losses < 2
-        val blocked = Shell.block((if (shade) SYSTEM_SHADE else 0) or (if (barIsOurs) SYSTEM_MARKS else 0) or (if (gestures) SYSTEM_GESTURES else 0))
+        asked = (if (shade) SYSTEM_SHADE else 0) or (if (barIsOurs) SYSTEM_MARKS else 0) or (if (gestures) SYSTEM_GESTURES else 0)
+        val blocked = Shell.block(asked)
         if (!gestures) dropBottom()
         // لا تُغطى حافة النظام قبل أن يتركها.
         else if (bottom == null) harf.vm.viewModelScope.launch { if (blocked.await() && bottom == null && running === this@Takeover && !locked) addBottom() }
@@ -747,7 +756,7 @@ class Takeover : AccessibilityService() {
     }
 }
 
-private val Context.systemPopups get() = Settings.Global.getInt(contentResolver, SYSTEM_POPUPS, 1) != 0
+val Context.systemPopups get() = Settings.Global.getInt(contentResolver, SYSTEM_POPUPS, 1) != 0
 
 /** إذن اختياري لا تعطيه الإعدادات، بل يُمنح مرة واحدة عبر Shizuku أو الكمبيوتر. */
 val Context.mayWriteSettings get() = checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED

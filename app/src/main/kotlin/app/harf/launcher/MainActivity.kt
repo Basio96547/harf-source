@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Frames.watch(this) { Frames.home }
         vm.load() // تغيير لغة الجهاز يعيد إنشاء الشاشة، فتُقرأ الأسماء من جديد.
         setContent {
             val backdrop = vm.backdrop ?: return@setContent

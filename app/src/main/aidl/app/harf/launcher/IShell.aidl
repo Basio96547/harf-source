@@ -51,4 +51,10 @@ interface IShell {
     @nullable List<Paired> paired() = 54;
     /** يبدأ وصل جهاز مقترن أو فصله، ونتيجته من paired. */
     boolean link(String address, boolean on) = 55;
+
+    // 60 إلى 69: تقرير حرف.
+    /** ما يمنعه النظام الآن من واجهته فعلًا، بقيم block، أو -1 إن لم يُعرف. */
+    int blocked() = 60;
+    /** كيف جهّز أندرويد كود التطبيق، أو null إن لم يُعرف. */
+    @nullable String compiled(String packageName) = 61;
 }

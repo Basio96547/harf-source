@@ -14,8 +14,8 @@ android {
         applicationId = "app.harf.launcher"
         minSdk = 35 // أندرويد 15 فما فوق، بقرار صاحب المشروع.
         targetSdk = 35
-        versionCode = 17
-        versionName = "3.2"
+        versionCode = 18
+        versionName = "3.2.1"
     }
     // مفتاح ثابت حتى تُثبَّت التحديثات فوق النسخة القديمة، ومكانه ملف محلي لا يُرفع. وبلا الملف يبقى مفتاح debug الذي يصنعه أندرويد.
     val key = Properties().apply { rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use(::load) }
