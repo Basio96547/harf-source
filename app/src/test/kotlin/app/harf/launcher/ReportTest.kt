@@ -75,6 +75,12 @@ class ReportTest {
         assertTrue("[الجوال]\n- سطر" in text)
     }
 
+    @Test fun accuracyIsNumbersOnly() {
+        assertEquals("دقة التوقع: الشبكة 62% والأكثر فتحًا 50% في 300 فتحة", accuracyLine(Accuracy(300, 186, 150)))
+        assertEquals("دقة التوقع: السجل لا يكفي بعد، 150 من 200 فتحة", accuracyLine(Accuracy(150, 90, 60)))
+        assertTrue("لا سجل" in accuracyLine(null))
+    }
+
     @Test fun timeIsShort() {
         assertEquals("0 د", lasted(20_000))
         assertEquals("59 د", lasted(59 * 60_000L))

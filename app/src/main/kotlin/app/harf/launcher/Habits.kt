@@ -58,6 +58,17 @@ object Habits {
         }
     }
 
+    /**
+     * أيّهما أصدق على سجل هذا الجوال، الشبكة أم الأكثر فتحًا؟ للتقرير وحده ولا يغيّر الترتيب،
+     * فيُحسب حين يُفتح. [apps] ما يمكن أن يظهر في الشريط.
+     */
+    suspend fun accuracy(context: Context, apps: List<AppEntry>): Accuracy? = withContext(Dispatchers.Default) {
+        // القفل لأخذ السجل وحده، فلا ينتظر الشريط انتهاء القياس.
+        val log = turn.withLock { openings }.takeIf { context.mayReadUsage } ?: return@withContext null
+        val shown = apps.filter { it.user == Process.myUserHandle() }.map { it.component.packageName }.toSet()
+        accuracyOf(judge(log, shown, COLUMNS))
+    }
+
     /** الترتيب من معالج الذكاء وحده. وإن تعذّر لا تُحسب الشبكة على غيره، بل يبقى الأكثر فتحًا أولًا. */
     private fun rank(context: Context, net: HabitNet) {
         fun mostOpened(reason: String?) {

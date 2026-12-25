@@ -128,9 +128,19 @@ suspend fun Context.tryModels(vm: LauncherViewModel): Section {
             lineOf("الأوامر") { Words.order(this@tryModels, "افتح الكاميرا").command == Command.Camera },
             lineOf("ملخص الإشعارات") { Words.summary(this@tryModels, listOf(Brief("", "نلتقي مساء اليوم عند الباب ${turn++}")), showCodes = true).isNotEmpty() },
         )
-        vm.apps?.let { Habits.update(this@tryModels, it) }
-        Section("النماذج", lines + "توقّع التطبيق: ${Habits.origin.ifEmpty { "لم يُحسب، وينقصه سجل التطبيقات أو أن تفتح تطبيقًا" }}" + "الكلام: ${earLine()}")
+        val accuracy = vm.apps?.let {
+            Habits.update(this@tryModels, it)
+            Habits.accuracy(this@tryModels, vm.shownApps)
+        }
+        Section("النماذج", lines + "توقّع التطبيق: ${Habits.origin.ifEmpty { "لم يُحسب، وينقصه سجل التطبيقات أو أن تفتح تطبيقًا" }}" + accuracyLine(accuracy) + "الكلام: ${earLine()}")
     }
+}
+
+/** أرقام وحدها، بلا اسم تطبيق. */
+fun accuracyLine(accuracy: Accuracy?) = "دقة التوقع: " + when {
+    accuracy == null -> "لم تُقَس، فلا سجل"
+    accuracy.openings < JUDGE_MIN -> "السجل لا يكفي بعد، ${accuracy.openings} من $JUDGE_MIN فتحة"
+    else -> "الشبكة ${accuracy.net * 100 / accuracy.openings}% والأكثر فتحًا ${accuracy.most * 100 / accuracy.openings}% في ${accuracy.openings} فتحة"
 }
 
 /** لا يُفتح نموذج الكلام هنا، فشرطه أن يعمل مع الميكروفون وحده. يُقال ما حدث حين استعملته. */
