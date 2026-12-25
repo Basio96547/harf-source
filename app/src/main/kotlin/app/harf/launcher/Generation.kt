@@ -69,7 +69,7 @@ class FourthFirst(private val app: Harf) {
     private var foundAt = 0L
 
     /** لا يُبحث إلا وأنت تستعمل بيانات الجوال والشاشة مضيئة: غير ذلك تعب للبطارية بلا فائدة. */
-    private fun wanted() = app.vm.options.fourthFirst && Shell.ready &&
+    private fun wanted() = Shell.ready && app.vm.options.fourthFirst &&
         app.status.run { seen && data && !plane && generation?.old == true }
 
     suspend fun run() = coroutineScope {
