@@ -62,13 +62,14 @@ fun rememberStopNotice(vm: LauncherViewModel): Boolean {
 enum class Restored { Untouched, Back, Still, Unknown }
 
 /** ما لم يعد، ولماذا. فارغة: عاد كل شيء. و[blocked] ما يقوله النظام أنه ممنوع، وnull إن لم يُقرأ. */
-fun notRestored(takeover: Boolean, shizuku: Boolean, blocked: Int?, popups: Restored, power: Restored) = buildList {
+fun notRestored(takeover: Boolean, shizuku: Boolean, blocked: Int?, popups: Restored, power: Restored, generations: Boolean = true) = buildList {
     if (takeover) add("خدمة حرف ما زالت مشغّلة: أوقفها من إعدادات إمكانية الوصول")
     // بلا Shizuku لا منع أصلًا: يزول مع عمليته.
     if (shizuku && blocked == null) add("تعذّر التأكد من رفع منع الواجهة")
     if (blocked != null && blocked and (SYSTEM_SHADE or SYSTEM_GESTURES or SYSTEM_MARKS) != 0) add("النظام ما زال يمنع شيئًا من واجهته: أعد تشغيل الجوال")
     if (popups == Restored.Still) add("الإشعارات المنبثقة ما زالت متوقفة: لا إذن لتغييرها، فشغّل Shizuku ثم أعد المحاولة")
     if (power == Restored.Still) add("زر التشغيل لم يعد كما كان: شغّل Shizuku ثم أعد المحاولة")
+    if (!generations) add("نوع الشبكة ينقصه 3G: شغّل Shizuku ثم أعد المحاولة، أو اختره من إعدادات الشبكة")
     if (power == Restored.Unknown) add("كُتبت قيمة زر التشغيل السابقة، ولا تُقرأ للتأكد إلا مع Shizuku")
 }
 
@@ -92,7 +93,8 @@ suspend fun Harf.giveBack(): List<String> {
         Shell.keepPopups(false).await()
     }
     val power = powerButton.restore()
+    vm.options.fourthFirst = false
     vm.hideSetup()
     vm.checkNotesAccess()
-    return notRestored(Takeover.on || takeoverListed, shizuku, blocked, popups, power)
+    return notRestored(Takeover.on || takeoverListed, shizuku, blocked, popups, power, fourthFirst.settle())
 }

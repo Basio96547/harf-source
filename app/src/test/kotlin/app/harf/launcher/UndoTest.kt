@@ -32,6 +32,7 @@ class UndoTest {
         assertEquals(1, notRestored(false, true, SYSTEM_SHADE, Restored.Back, Restored.Back).size)
         assertEquals(3, notRestored(true, false, null, Restored.Still, Restored.Still).size)
         assertEquals(1, notRestored(false, false, null, Restored.Back, Restored.Unknown).size)
+        assertEquals(1, notRestored(false, true, 0, Restored.Back, Restored.Back, generations = false).size)
     }
 
     @Test

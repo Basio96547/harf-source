@@ -38,6 +38,8 @@ interface IShell {
 
     /** يمنح حرف كل أذونات Part. */
     void setUp(String packageName) = 40;
+    /** زر الرئيسية يفتح حرف. */
+    void keepHome(String packageName) = 41;
 
     // 50 إلى 59: قائمتا الواي فاي والبلوتوث.
     /** ما حول الجوال من شبكات بترتيب عرضها، ومع [scan] يبدأ بحث تظهر نتيجته في المرة التالية. null إن رفض الجوال. */
@@ -57,4 +59,11 @@ interface IShell {
     int blocked() = 60;
     /** كيف جهّز أندرويد كود التطبيق، أو null إن لم يُعرف. */
     @nullable String compiled(String packageName) = 61;
+
+    // 70 إلى 79: جيل شبكة الجوال.
+    /** الأجيال التي اخترتَها لشريحة [sub] في إعدادات الجوال، أو -1 إن لم تُعرف. */
+    long generations(int sub) = 70;
+    boolean allow(int sub, long allowed) = 71;
+    /** يسمح بـ[without] وحده ثواني ليبحث الجوال عن 4G، ثم يعيد [allowed] ولو اختفى حرف. true إن وجدها. */
+    boolean seek(int sub, long allowed, long without) = 72;
 }

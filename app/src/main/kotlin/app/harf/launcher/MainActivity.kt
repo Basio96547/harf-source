@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
     private var askedAt = 0L
     // بعد «لا تسأل ثانية» يغلق أندرويد طلبه فورًا بلا أن يظهر، فيبدو الزر معطلًا. حينها تُفتح صفحة الاختيار نفسها.
     private val roleRequest = registerForActivityResult(StartActivityForResult()) {
-        if (!roleManager.isRoleHeld(RoleManager.ROLE_HOME) && SystemClock.uptimeMillis() - askedAt < SILENT_MS)
+        if (!holdsHomeRole && SystemClock.uptimeMillis() - askedAt < SILENT_MS)
             tryStart(Intent(Settings.ACTION_HOME_SETTINGS), "تعذّر فتح الإعدادات")
     }
 
@@ -45,8 +45,12 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(backdrop.light) { enableEdgeToEdge(backdrop.light) }
             HarfTheme(backdrop.light, vm.solidGlass) {
                 HomeScreen(vm, backdrop, isDefaultHome = Part.Home !in vm.missing) {
-                    askedAt = SystemClock.uptimeMillis()
-                    roleRequest.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
+                    // الدور لحرف وزر الرئيسية يسأل: طلب الدور لا يغيّر شيئًا حينها، فيُعرض السؤال نفسه ليُختار «دائمًا».
+                    if (holdsHomeRole) tryStart(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), "تعذّر فتح الإعدادات")
+                    else {
+                        askedAt = SystemClock.uptimeMillis()
+                        roleRequest.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
+                    }
                 }
             }
         }
@@ -65,7 +69,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             // بعد تشغيل الجوال يبدأها النظام وحده خلال ثوانٍ.
             delay(RESTORE_MS)
-            (application as Harf).restoreTakeover()
+            (application as Harf).run { restoreTakeover(); restoreHome() }
         }
     }
 

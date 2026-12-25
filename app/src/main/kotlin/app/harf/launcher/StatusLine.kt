@@ -15,7 +15,9 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.telephony.SignalStrength
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyCallback
+import android.telephony.TelephonyDisplayInfo
 import android.telephony.TelephonyManager
 import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
@@ -93,6 +95,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -126,9 +129,15 @@ class PhoneStatus(private val context: Context) {
     var wifi by mutableStateOf<Int?>(null)
     /** من 0 إلى 4، أو null بلا شريحة. */
     var mobile by mutableStateOf<Int?>(null)
+    /** null بلا شبكة جوال. */
+    var generation by mutableStateOf<Generation?>(null)
+    /** يعرضها شريط الآن، فأخبارها تصل. */
+    var seen by mutableStateOf(false)
+        private set
     val inUse = InUse(context)
 
-    private val phone = context.getSystemService(TelephonyManager::class.java)
+    /** لشريحة البيانات، وتُؤخذ من جديد مع كل [start] فقد تتغير. */
+    private var phone = context.getSystemService(TelephonyManager::class.java)
     private val networks = context.getSystemService(ConnectivityManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private val calls = Executors.newSingleThreadExecutor()
@@ -169,7 +178,11 @@ class PhoneStatus(private val context: Context) {
             wifi = null
         }
     }
-    private val signal = object : TelephonyCallback(), TelephonyCallback.SignalStrengthsListener {
+    private val signal = object : TelephonyCallback(), TelephonyCallback.SignalStrengthsListener, TelephonyCallback.DisplayInfoListener {
+        override fun onDisplayInfoChanged(now: TelephonyDisplayInfo) {
+            generation = generationOf(now.networkType, now.overrideNetworkType)
+        }
+
         override fun onSignalStrengthsChanged(now: SignalStrength) {
             mobile = if (hasSim()) now.level else null
         }
@@ -194,6 +207,8 @@ class PhoneStatus(private val context: Context) {
 
     fun start() = calls.execute {
         if (screens++ > 0) return@execute
+        val sub = SubscriptionManager.getActiveDataSubscriptionId()
+        if (sub != SubscriptionManager.INVALID_SUBSCRIPTION_ID) phone = phone.createForSubscriptionId(sub)
         read()
         readRoute()
         context.registerReceiver(changes, IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply {
@@ -205,10 +220,12 @@ class PhoneStatus(private val context: Context) {
         networks.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), air, main)
         phone.registerTelephonyCallback(calls, signal)
         inUse.start()
+        seen = true
     }
 
     fun stop() = calls.execute {
         if (--screens > 0) return@execute
+        seen = false
         context.unregisterReceiver(changes)
         networks.unregisterNetworkCallback(route)
         networks.unregisterNetworkCallback(air)
@@ -307,7 +324,7 @@ private fun StatusMarks(vm: LauncherViewModel, notes: List<Note>, time: Date?, i
         }
 
         Row(
-            Modifier.fitInto({ half() - left }, TransformOrigin(0f, .5f)).clearAndSetSemantics { contentDescription = "البطارية ${status.battery}%" + (if (status.inUse.camera) "، الكاميرا تعمل" else "") + if (status.inUse.mic) "، الميكروفون يعمل" else "" },
+            Modifier.fitInto({ half() - left }, TransformOrigin(0f, .5f)).clearAndSetSemantics { contentDescription = "البطارية ${status.battery}%" + (status.generation?.let { "، شبكة ${it.label}" } ?: "") + (if (status.inUse.camera) "، الكاميرا تعمل" else "") + if (status.inUse.mic) "، الميكروفون يعمل" else "" },
             Arrangement.spacedBy(5.dp),
             Alignment.CenterVertically,
         ) {
@@ -326,6 +343,15 @@ private fun StatusMarks(vm: LauncherViewModel, notes: List<Note>, time: Date?, i
             Mark(status.plane) { Icon(painterResource(R.drawable.ic_plane), contentDescription = null, Modifier.size(15.dp), tint = ink()) }
             Mark(status.wifi != null) { Canvas(Modifier.size(14.7.dp, 11.dp)) { waves(ink(), waves) } }
             Mark(status.data && status.wifi == null) { Canvas(Modifier.size(9.dp, 11.dp)) { arrows(ink()) } }
+            // يبقى آخر جيل حتى تكتمل حركة اختفائه.
+            var generation by remember { mutableStateOf(Generation.Fourth) }
+            status.generation?.let { generation = it }
+            Mark(status.generation != null && status.mobile != null && !status.plane) {
+                AnimatedContent(generation.label, transitionSpec = { swap() }, label = "generation") {
+                    // الشريط من اليمين، وبلا هذا تنتقل + إلى يسار الرقم.
+                    Text(it, color = ink(), style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 13.sp, textDirection = TextDirection.Ltr), maxLines = 1)
+                }
+            }
             Mark(status.mobile != null && !status.plane) { Canvas(Modifier.size(14.7.dp, 11.dp)) { bars(ink(), bars) } }
             if (status.battery >= 0) Battery(status.battery, status.charging, ink)
             // شاشة القفل بلا وقت هنا، فيدخل بعدها إلى الزاوية ويزيح ما بجانبه بدل أن يظهر فجأة.
