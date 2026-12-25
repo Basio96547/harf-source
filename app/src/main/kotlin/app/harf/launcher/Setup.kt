@@ -103,7 +103,7 @@ fun Setup(vm: LauncherViewModel, glass: GlassSource, onRequestDefault: () -> Uni
 }
 
 /** مسجلة في إعدادات النظام، ولو لم تبدأ بعد إعادة تشغيل الجوال. */
-private val Context.takeoverListed
+val Context.takeoverListed
     get() = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty().split(':')
         .any { ComponentName.unflattenFromString(it) == ComponentName(this, Takeover::class.java) }
 

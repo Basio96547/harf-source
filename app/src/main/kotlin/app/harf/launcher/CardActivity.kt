@@ -37,6 +37,7 @@ abstract class CardActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (harf.safe) return finish()
         stillWindow()
         if (harf.vm.apps == null) harf.vm.load()
         if (savedInstanceState == null) harf.look(Takeover.front)

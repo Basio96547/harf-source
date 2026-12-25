@@ -67,6 +67,9 @@ class LockActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // قفل النظام تحتها هو الحارس في وضع الأمان.
+        if (app.safe) return finish()
+        Frames.watch(this) { Move.Lock }
         setTurnScreenOn(intent.getBooleanExtra(WAKE, false))
         if (vm.apps == null) vm.load()
         registerReceiver(userPresent, IntentFilter(Intent.ACTION_USER_PRESENT))
@@ -141,6 +144,7 @@ class LockActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (app.safe) return super.onDestroy()
         unregisterReceiver(userPresent)
         dimmer.state = Dimmer.State.Bright
         dimmer.open = false

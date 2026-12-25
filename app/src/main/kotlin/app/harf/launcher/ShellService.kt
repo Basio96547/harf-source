@@ -101,6 +101,11 @@ class ShellService : IShell.Stub() {
         false
     }
 
+    /** [block] يعيد true إن لم يعترض النظام، وهذا ما فعله حقًا. */
+    override fun blocked() = blockedIn(run("dumpsys", "statusbar")) ?: -1
+
+    override fun compiled(packageName: String) = compiledIn(run("pm", "art", "dump", packageName))
+
     private var popupsTaken = false
 
     @Synchronized

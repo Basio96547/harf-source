@@ -171,8 +171,18 @@ class Takeover : AccessibilityService() {
         /** القفل قد يكتمل بعد آخر حدث يصل إلى الخدمة، وشاشة قفلنا تعرفه. */
         fun checkLock() { running?.checkLock() }
 
+        /** توقف الخدمة نفسها، ولا يحتاج إذنًا. */
+        fun stop() { running?.disableSelf() }
+
         /** تُعاد لوحة النظام حتى أول لمسة على شريطنا بعدها. */
         fun lendShade() { running?.run { lent = true; guard() } }
+        // لـ[readFacts].
+        /** ما طُلب من النظام منعه الآن، بقيم [Shell.block]. */
+        val asked get() = running?.asked ?: 0
+        /** كم لمسة متتالية أخذها النظام من حافتنا السفلية. */
+        val lost get() = running?.losses ?: 0
+        val seesLight get() = running?.overLight != null
+
         /** لوحة النظام ممنوعة أو نوافذه المنبثقة، فلا تنبثق منه مكالمة ولا منبه. */
         fun hidesSystem(context: Context) = running != null && Shell.ready && Shell.stopsShade || !context.systemPopups
     }
@@ -203,6 +213,7 @@ class Takeover : AccessibilityService() {
     private var stage: SwipeStage? = null
     /** أخذ النظام لمسة من حافتنا مرتين متتاليتين: هذا الجوال لا يقبل المنع، فتبقى إيماءاته. */
     private var losses = 0
+    private var asked = 0
     /** آخر التطبيقات بترتيبها حين بدأ التنقل بينها، والظاهر منها الآن. */
     private var trail = emptyList<AppEntry>()
     private var trailAt = 0
@@ -241,6 +252,8 @@ class Takeover : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
+        // تبقى متصلة بلا شيء: لا شريط ولا منع ولا حواف.
+        if (harf.safe) return
         on = true
         running = this
         harf.vm.takesOver = true
@@ -258,6 +271,8 @@ class Takeover : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        // أوقفتَها أنت في وضع الأمان، فلا تعود بعده ([restoreTakeover]). ولا يُلمس [LauncherViewModel] فيه.
+        if (harf.safe) getSharedPreferences("launcher", MODE_PRIVATE).edit { putBoolean("takesOver", false) }
         // أُوقفت قبل أن يكتمل اتصالها.
         if (!on) return super.onUnbind(intent)
         on = false
@@ -325,13 +340,15 @@ class Takeover : AccessibilityService() {
         // حدث كان في الطريق حين أُوقفت.
         if (running !== this) return Shell.block(0)
         val stops = Shell.stopsShade && Shell.ready
+        if (stops) Shell.arm(this, true)
         val shade = stops && Notes.heard && !locked && !ringing && !inCall && !lent && Notes.ringing.isEmpty()
         shadeIsOurs = shade
         barIsOurs = shade && overLight != null && harf.vm.options.barOverApps
         // تطبيق مثبّت على الشاشة لا يُخرج منه إلا بإيماءة النظام.
         val pinned = getSystemService(ActivityManager::class.java).lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
         val gestures = stops && swipes && !locked && !pinned && losses < 2
-        val blocked = Shell.block((if (shade) SYSTEM_SHADE else 0) or (if (barIsOurs) SYSTEM_MARKS else 0) or (if (gestures) SYSTEM_GESTURES else 0))
+        asked = (if (shade) SYSTEM_SHADE else 0) or (if (barIsOurs) SYSTEM_MARKS else 0) or (if (gestures) SYSTEM_GESTURES else 0)
+        val blocked = Shell.block(asked)
         if (!gestures) dropBottom()
         // لا تُغطى حافة النظام قبل أن يتركها.
         else if (bottom == null) harf.vm.viewModelScope.launch { if (blocked.await() && bottom == null && running === this@Takeover && !locked) addBottom() }
@@ -363,6 +380,7 @@ class Takeover : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (running !== this) return
         checkLock()
         val app = event.packageName?.toString() ?: return
         val name = event.className?.toString().orEmpty()
@@ -750,7 +768,7 @@ class Takeover : AccessibilityService() {
     }
 }
 
-private val Context.systemPopups get() = Settings.Global.getInt(contentResolver, SYSTEM_POPUPS, 1) != 0
+val Context.systemPopups get() = Settings.Global.getInt(contentResolver, SYSTEM_POPUPS, 1) != 0
 
 /** إذن اختياري لا تعطيه الإعدادات، بل يُمنح مرة واحدة عبر Shizuku أو الكمبيوتر. */
 val Context.mayWriteSettings get() = checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
@@ -761,7 +779,7 @@ val samsung get() = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
 val takeoverName get() = if (samsung) "حرف بدل سامسونج" else "حرف بدل واجهة الجوال"
 
 /** بالإذن الاختياري تعمل الخدمة وتتوقف من هنا، وإلا فمن إعدادات إمكانية الوصول، ولا يسمح أندرويد بفتح صفحتها مباشرة. */
-suspend fun Context.toggleTakeover() {
+suspend fun Context.toggleTakeover(off: Boolean = false) {
     if (!mayWriteSettings) {
         if (!Takeover.on) toast((if (samsung) "التطبيقات المثبتة، ثم " else "اختر ") + getString(R.string.takeover_label))
         return tryStart(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), "تعذّر فتح الإعدادات")
@@ -776,7 +794,7 @@ suspend fun Context.toggleTakeover() {
     val wasOn = Takeover.on
     write(others)
     // خدمة تعطلت تبقى مسجلة كأنها تعمل، ولا يشغّلها النظام ثانية حتى يراها أُوقفت.
-    if (!wasOn) { delay(300); write(others + me.flattenToString()) }
+    if (!wasOn && !off) { delay(300); write(others + me.flattenToString()) }
 }
 
 /** الإعدادات المقيدة: أندرويد يمنع إمكانية الوصول عما ثُبّت من ملف حتى تسمح به من هذه الصفحة. */

@@ -88,6 +88,7 @@ class LauncherViewModel(private val app: Application) : AndroidViewModel(app) {
     internal val photoFile = File(app.filesDir, "backdrop.webp")
     private var loading: Job? = null
     private var dressing: Job? = null
+    private var checking: Job? = null
     private val painting = Mutex()
     /** أيقونات كل شكل جُرّب، فالرجوع إليه فوري. */
     private var drawn = emptyMap<IconShape, List<AppEntry>>()
@@ -123,6 +124,21 @@ class LauncherViewModel(private val app: Application) : AndroidViewModel(app) {
     /** شغّلتَ [Takeover] ولم توقفها. */
     var takesOver = prefs.getBoolean("takesOver", false)
         set(value) { field = value; prefs.edit { putBoolean("takesOver", value) } }
+    /** ما لم يعد من [giveBack]: null قبل أن يُطلب، وفارغة إن عاد كل شيء. */
+    var notGivenBack by mutableStateOf<List<String>?>(null)
+        private set
+    var givingBack by mutableStateOf(false)
+        private set
+
+    fun giveBack() {
+        if (givingBack) return
+        givingBack = true
+        notGivenBack = null
+        viewModelScope.launch {
+            try { notGivenBack = getApplication<Harf>().giveBack() } finally { givingBack = false }
+        }
+    }
+
     private var hintDismissed by mutableStateOf(prefs.getBoolean("notesHintDismissed", false))
     val showNotesHint get() = !hasNotesAccess && !hintDismissed
     /** مركز علامة البصمة من أعلى الشاشة. */
@@ -159,15 +175,21 @@ class LauncherViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun keys(name: String) = prefs.getString(name, null).orEmpty().split('\n').filter(String::isNotEmpty)
 
+    /** قد تكون معها أداة تغيّرت وحرف لا يستمع. */
+    private fun changed() {
+        widgets.packagesChanged()
+        load()
+    }
+
     private val callback = object : LauncherApps.Callback() {
-        override fun onPackageAdded(packageName: String, user: UserHandle) = load()
+        override fun onPackageAdded(packageName: String, user: UserHandle) = changed()
         override fun onPackageRemoved(packageName: String, user: UserHandle) {
             deleted += "$packageName/" to "#${userManager.getSerialNumberForUser(user)}"
-            load()
+            changed()
         }
-        override fun onPackageChanged(packageName: String, user: UserHandle) = load()
-        override fun onPackagesAvailable(names: Array<out String>, user: UserHandle, replacing: Boolean) = load()
-        override fun onPackagesUnavailable(names: Array<out String>, user: UserHandle, replacing: Boolean) = load()
+        override fun onPackageChanged(packageName: String, user: UserHandle) = changed()
+        override fun onPackagesAvailable(names: Array<out String>, user: UserHandle, replacing: Boolean) = changed()
+        override fun onPackagesUnavailable(names: Array<out String>, user: UserHandle, replacing: Boolean) = changed()
     }
 
     init {
@@ -375,7 +397,14 @@ class LauncherViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun checkNotesAccess() {
+        checking?.cancel()
         missing = Part.entries.filterNot(app::has)
+    }
+
+    /** للرجوع إلى الرئيسية: أسئلتها كلها للنظام، فلا تقع على خيط الرسم أثناء حركته. ويبقى ما عُرف حتى يصل الجديد. */
+    fun recheckNotesAccess() {
+        checking?.cancel()
+        checking = viewModelScope.launch { missing = withContext(Dispatchers.IO) { Part.entries.filterNot(app::has) } }
     }
 
     fun saveSensor() = prefs.edit { putFloat("sensorY", sensorY) }

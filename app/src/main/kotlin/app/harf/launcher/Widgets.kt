@@ -78,6 +78,8 @@ class Widgets(private val app: Harf) {
     /** يزيد حين يتغير ما في الجوال من أدوات، فيُسأل النظام عنها من جديد. */
     var version by mutableIntStateOf(0)
         private set
+    /** تغيّرت التطبيقات منذ آخر استماع: خبر «تغيّرت الأدوات» لا يصل والمضيف متوقف. */
+    private var missed = true
     /** تضبطها الرئيسية من تخطيطها، وهذه البداية تقدير. */
     var cells by mutableStateOf(app.resources.configuration.run {
         val columns = app.vm.options.columns
@@ -92,6 +94,11 @@ class Widgets(private val app: Harf) {
     private inner class Host : AppWidgetHost(app, HOST) {
         override fun onCreateView(context: Context, id: Int, info: AppWidgetProviderInfo?) = WidgetHostView(context).also { it.sitOn(onLight) }
         override fun onProvidersChanged() { version++ }
+        // ما تغيّر من أدواتك وهو متوقف يسلّمه النظام مع بدء الاستماع.
+        override fun onProviderChanged(id: Int, info: AppWidgetProviderInfo?) {
+            super.onProviderChanged(id, info)
+            version++
+        }
         override fun onAppWidgetRemoved(id: Int) {
             views.remove(id)
             version++
@@ -114,8 +121,11 @@ class Widgets(private val app: Harf) {
             // يصل هذا حين تكبر صور الأدوات المتراكمة، والاستماع نفسه قد بدأ.
             if (e.cause !is TransactionTooLargeException && e.cause !is DeadObjectException) throw e
         }
-        version++
+        if (missed) version++
+        missed = false
     }
+
+    fun packagesChanged() { missed = true }
 
     fun stop() {
         host.stopListening()

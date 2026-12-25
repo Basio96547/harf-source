@@ -1,9 +1,10 @@
-"""asr_final.nemo -> app/src/main/assets/ear.onnx: ضغط إلى 8 بت، ثم تجهيز لمعالج v68، والرموز والمقاييس في الملف نفسه.
+"""asr_final.nemo -> app/src/main/assets/ear.onnx: ضغط أكثر الأوزان إلى 4 بت وباقيها إلى 8، ثم تجهيز لمعالج v68، والرموز والمقاييس في الملف نفسه.
 
+    python tools/ear/clips.py تسجيلات
     python tools/ear/make.py asr_final.nemo تسجيلات work
 
-النموذج: huggingface.co/lemuralabs/lemura-arabic-asr-lite. و«تسجيلات» مجلد فيه 24 ملف wav عربيًا بمعدل 16000 (أُخذت من google/fleurs)، يُقاس بها مدى القيم.
-يحتاج: numpy onnx onnxruntime onnxruntime-qnn soundfile pyyaml، ونحو 3 غيغابايت من الذاكرة ودقيقتين.
+النموذج: huggingface.co/lemuralabs/lemura-arabic-asr-lite. و«تسجيلات» 800 ملف wav من clips.py: يُقرَّب عليها كل وزن (gptq.py)، ويُقاس بأربعة وعشرين منها مدى القيم.
+يحتاج: numpy onnx onnxruntime onnxruntime-qnn soundfile pyyaml، ونحو 7 غيغابايت من الذاكرة وربع ساعة على 4 أنوية.
 """
 import pathlib
 import re
@@ -18,10 +19,11 @@ import yaml
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
-import feats, nemo, net, quant, text_onnx  # noqa: E402
+import feats, gptq, nemo, net, quant, text_onnx  # noqa: E402
 
 FRAMES = 1024
-SECONDS = (1.2, 2, 3, 5, 8, 10.2)  # من أمر قصير إلى نافذة كاملة
+SECONDS = 10.2  # نافذة كاملة
+CLIPS, RANGES = 800, 24
 
 
 def feed(sound):
@@ -43,11 +45,12 @@ def main(source, sounds, work):
         weights[f"encoder.pre_encode.out.{name}"] = weights[f"encoder.pre_encode.out.{name}"] * np.float32(net.D ** .5)
     onnx.save(net.build(weights, FRAMES), str(work / "float.onnx"))
 
-    files = sorted(pathlib.Path(sounds).glob("*.wav"), key=lambda file: (len(file.stem), file.stem))[:24]
+    files = sorted(pathlib.Path(sounds).glob("*.wav"), key=lambda file: (len(file.stem), file.stem))[:CLIPS]
     clips = [soundfile.read(file, dtype="float32") for file in files]
-    assert len(clips) == 24 and all(rate == feats.RATE and sound.ndim == 1 for sound, rate in clips)
-    feeds = [feed(sound[:int(rate * SECONDS[i % len(SECONDS)])]) for i, (sound, rate) in enumerate(clips)]
-    scales = quant.quant(str(work / "float.onnx"), str(work / "small.onnx"), feeds, net.LAYERS, True)
+    assert len(clips) == CLIPS and all(rate == feats.RATE and sound.ndim == 1 for sound, rate in clips)
+    feeds = [feed(sound[:int(rate * SECONDS)]) for sound, rate in clips]
+    fours = gptq.shrink(str(work / "float.onnx"), str(work / "four.onnx"), feeds, str(work / "probe.onnx"))
+    scales = quant.quant(str(work / "four.onnx"), str(work / "small.onnx"), feeds[:RANGES], net.LAYERS, True, fours)
 
     ort.register_execution_provider_library(qnn.get_ep_name(), qnn.get_library_path())
     ready = work / "ready.onnx"

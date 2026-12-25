@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,7 +100,7 @@ val ISLAND_DROPS = -8..16
 
 /** إعدادات الشاشة الرئيسية كلها. */
 @Composable
-fun HomeSettings(vm: LauncherViewModel, glass: GlassSource, onClose: () -> Unit) {
+fun HomeSettings(vm: LauncherViewModel, glass: GlassSource, onReport: () -> Unit, onClose: () -> Unit) {
     val options = vm.options
     val view = LocalView.current
     DisposableEffect(Unit) { onDispose(vm::forgetShapes) }
@@ -147,11 +148,13 @@ fun HomeSettings(vm: LauncherViewModel, glass: GlassSource, onClose: () -> Unit)
         item(key = "over") { Group("فوق التطبيقات", ink) { OverItems(vm, ink) } }
         item(key = "phone") { Group("الجوال", ink) { PhoneItems(vm, ink) } }
         item(key = "backup") { Group("نسخة من الترتيب", ink) { BackupRow(vm, glass, ink) } }
+        item(key = "undo") { Group("قبل حذف حرف", ink) { GiveBackRow(vm, glass, ink) } }
+        item(key = "report") { Group("تقرير حرف", ink) { Tap("افتح التقرير", ink, detail = "ما يعمل في جوالك وما لا يعمل، في نص واحد تنسخه", action = onReport) } }
     }
 }
 
 /** أسماء المجموعات بترتيبها في الورقة. */
-private val GROUPS = listOf("الأيقونات", "الشبكة", "الخلفيات", "الإيماءات", "المخفية", "القفل", "فوق التطبيقات", "الجوال", "نسخة")
+private val GROUPS = listOf("الأيقونات", "الشبكة", "الخلفيات", "الإيماءات", "المخفية", "القفل", "فوق التطبيقات", "الجوال", "نسخة", "قبل الحذف", "التقرير")
 
 /** يقفز إلى المجموعة، ويتبعها حين تمرر الورقة بيدك. */
 @Composable
@@ -196,7 +199,7 @@ fun SettingLine(text: String, ink: GlassInk, modifier: Modifier = Modifier, deta
     Alignment.CenterVertically,
 ) {
     if (icon != null) Image(icon, contentDescription = null, Modifier.size(40.dp))
-    Column(Modifier.weight(1f)) {
+    Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
         Text(text, color = ink.color, style = MaterialTheme.typography.labelLarge)
         if (detail != null) Text(detail, color = ink.quiet, style = MaterialTheme.typography.labelMedium)
     }
@@ -444,6 +447,26 @@ private fun BackupRow(vm: LauncherViewModel, glass: GlassSource, ink: GlassInk) 
             GlassButton(glass, "استعد نسخة") { ask { open.launch(arrayOf("text/plain", "application/octet-stream")) } }
         }
     }
+}
+
+/** يُسأل قبله، كما قبل إطفاء الجوال. */
+@Composable
+private fun GiveBackRow(vm: LauncherViewModel, glass: GlassSource, ink: GlassInk) {
+    var asked by rememberSaveable { mutableStateOf(false) }
+    Tap("أرجع كل شيء كما كان", ink, detail = "واجهة الجوال وإشعاراته المنبثقة وزر التشغيل") { asked = true }
+    if (asked) {
+        Note("تتوقف خدمة حرف ومنع الواجهة وخفوت زر التشغيل. يُرجَع كل شيء الآن؟", ink)
+        ink.Provide {
+            Row(Modifier.padding(vertical = 6.dp), Arrangement.spacedBy(8.dp)) {
+                GlassButton(glass, "تراجع") { asked = false }
+                GlassButton(glass, "أرجعه") { asked = false; vm.giveBack() }
+            }
+        }
+    }
+    if (vm.givingBack) Note("لحظة…", ink)
+    val left = vm.notGivenBack ?: return
+    if (left.isEmpty()) Note("عاد كل شيء، ويمكنك حذف حرف.", ink) else for (line in left) Note(line, ink)
+    Note("يبقى كما هو: ما بدّلته بنفسك من أزرار اللوحة، وخلفية القفل إن غيّرتها، وتشغيل Shizuku التلقائي.", ink)
 }
 
 @Composable

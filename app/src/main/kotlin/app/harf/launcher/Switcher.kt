@@ -114,6 +114,8 @@ class SwitcherActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if ((application as Harf).safe) return finish()
+        Frames.watch(this) { Move.Switcher }
         vm.detours++
         stillWindow()
         if (vm.apps == null) vm.load()
