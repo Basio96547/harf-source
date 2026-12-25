@@ -158,7 +158,7 @@ fun SettingLine(text: String, ink: GlassInk, modifier: Modifier = Modifier, deta
     Alignment.CenterVertically,
 ) {
     if (icon != null) Image(icon, contentDescription = null, Modifier.size(40.dp))
-    Column(Modifier.weight(1f)) {
+    Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
         Text(text, color = ink.color, style = MaterialTheme.typography.labelLarge)
         if (detail != null) Text(detail, color = ink.quiet, style = MaterialTheme.typography.labelMedium)
     }
