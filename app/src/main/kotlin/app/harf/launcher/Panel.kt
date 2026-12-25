@@ -1,11 +1,8 @@
 package app.harf.launcher
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandVertically
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -31,8 +28,6 @@ import androidx.compose.foundation.layout.tappableElementIgnoringVisibility
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -57,14 +52,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -72,10 +65,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureScope
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.node.LayoutAwareModifierNode
@@ -95,7 +86,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.scale
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewModelScope
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -286,7 +276,6 @@ fun Panel(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, replyTo:
                 put("command") { CommandBar(commander, glass, it) }
                 // ما يتحرك بلا توقف لا يعمل وهي مخفية.
                 if (shown) Live.media?.let { media -> put("media") { MediaCard(vm, media, it.animateItem(placementSpec = SETTLE)) } }
-                put("recents") { Recents(vm, glass, it.padding(bottom = 6.dp)) }
                 val notes = Notes.cards
                 val hushed = Notes.hushed
                 fun card(note: Note, group: List<Note> = listOf(note), onUnfold: (() -> Unit)? = null) = put(note.key) {
@@ -427,13 +416,6 @@ private fun MediaCard(vm: LauncherViewModel, media: Playing, modifier: Modifier)
     ) { Player(vm, media) } }
 }
 
-/** آخر ما عُرض، فتبدأ به اللوحة التالية بدل صف يظهر فجأة ويدفع ما تحته. */
-private var lastRecent = emptyList<AppEntry>()
-
-/**
- * آخر التطبيقات، والضغط يرجعك إلى التطبيق كما تركته.
- * بلا زر إغلاق عمدًا: إعادة فتح تطبيق أُغلق تكلّف المعالج أكثر من بقائه في الذاكرة.
- */
 /** أي تطبيق يصير زرًا بين المفاتيح، والضغط عليه ثانية يزيله. */
 @Composable
 private fun MoreButtons(vm: LauncherViewModel, glass: GlassSource, modifier: Modifier) {
@@ -445,38 +427,4 @@ private fun MoreButtons(vm: LauncherViewModel, glass: GlassSource, modifier: Mod
             options.toggles = if (app.key in options.toggles) options.toggles - app.key else options.toggles + app.key
         }
     }
-}
-
-@Composable
-private fun Recents(vm: LauncherViewModel, glass: GlassSource, modifier: Modifier) {
-    val view = LocalView.current
-    var allowed by remember { mutableStateOf(view.context.mayReadUsage) }
-    var recent by remember { mutableStateOf(lastRecent.filter { it in vm.apps.orEmpty() }) }
-    LifecycleResumeEffect(Unit) {
-        allowed = view.context.mayReadUsage
-        onPauseOrDispose {}
-    }
-    LaunchedEffect(allowed, vm.apps) { if (allowed) recent = view.context.recentApps(vm.apps.orEmpty()).also { lastRecent = it } }
-
-    if (!allowed) Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        GlassButton(glass, "أظهر آخر التطبيقات هنا") { view.context.openUsageAccess() }
-    } else AnimatedVisibility(recent.isNotEmpty(), modifier, enter = expandVertically(spring(dampingRatio = .72f, stiffness = 420f))) { LazyRow(
-        Modifier.fillMaxWidth().glass(glass, 26.dp).clip(RoundedCornerShape(26.dp)),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        items(recent, key = { it.key }) { app ->
-            val touches = remember { MutableInteractionSource() }
-            var bounds by remember { mutableStateOf(Rect.Zero) }
-            Image(
-                app.icon, app.label,
-                Modifier
-                    .animateItem()
-                    .jelly(touches, depth = .14f)
-                    .size(52.dp)
-                    .onGloballyPositioned { bounds = it.boundsInWindow() }
-                    .clickable(touches, indication = null) { vm.launch(app, view, bounds) },
-            )
-        }
-    } }
 }
