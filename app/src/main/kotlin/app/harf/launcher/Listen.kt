@@ -38,7 +38,7 @@ private const val LONGEST = HERTZ * 40
 private const val BETWEEN = HERTZ * 2 / 5
 private const val CHUNK = HERTZ / 20
 
-/** ملف النموذج 115 ميغابايت، فلا يُفتح مرتين معًا. */
+/** ملف النموذج 75 ميغابايت، فلا يُفتح مرتين معًا. */
 private val one = Mutex()
 
 /**
