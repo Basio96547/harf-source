@@ -85,13 +85,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -264,8 +264,9 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
             }
         }
         val still = !showPanel && !showDrawer && !showEdit && !settings && !setup && !report
-        val ready = rememberReady(still) { pager.isScrollInProgress || entrance.left > 0f || away.clock.value > 0f }
-        if (showPanel || ready) Panel(vm, glass, panel, shown = showPanel)
+        // ارتداد الرجوع ينزل تحت الصفر وهو يتحرك، فلا يكفي أن يُسأل عن موضعه.
+        val built = rememberPanelCopy(still, shown = { showPanel }) { pager.isScrollInProgress || entrance.left > 0f || away.clock.isRunning || away.clock.value > 0f }
+        if (showPanel || built.ready) key(built.copy) { UntilStopped { Panel(vm, glass, panel, shown = showPanel) } }
         if (showDrawer) Drawer(vm, glass, drawer, searching)
         StatusLine(vm, Notes.cards, minute, { ink }, enters = vm.entrance)
         Island(vm)
@@ -290,24 +291,24 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
     }
 }
 
-/** تصير true بعد أن تسكن الرئيسية لحظة، فتُبنى اللوحة قبل أن تُسحب. وتعود false مع الخروج منها، فلا تبقى بما فات. */
+/**
+ * تُبنى اللوحة بعد أن تسكن الرئيسية لحظة، قبل أن تُسحب. والخروج إلى تطبيق لا يهدمها: هدمها وبناؤها يقطعان
+ * حركتي الفتح والرجوع، فتبقى النسخة نفسها وتُجدَّد حين تسكن بعد الرجوع، فلا تبقى بما فات.
+ */
 @Composable
-private fun rememberReady(still: Boolean, moving: () -> Boolean): Boolean {
-    var ready by remember { mutableStateOf(false) }
+private fun rememberPanelCopy(still: Boolean, shown: () -> Boolean, moving: () -> Boolean): PanelCopy {
+    val panel = remember { PanelCopy() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LifecycleResumeEffect(panel) { onPauseOrDispose { panel.left(shown()) } }
     LaunchedEffect(still) {
-        if (still) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            try {
-                delay(REST_MS)
-                snapshotFlow(moving).first { !it }
-                ready = true
-                awaitCancellation()
-            } finally {
-                ready = false
-            }
+        if (!still) panel.busy(shown())
+        else lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            delay(REST_MS)
+            snapshotFlow(moving).first { !it }
+            panel.rested()
         }
     }
-    return ready
+    return panel
 }
 
 private const val REST_MS = 250L

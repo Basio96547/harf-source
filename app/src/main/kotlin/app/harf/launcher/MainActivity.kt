@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
         if (safe) return showSafeHome()
         Frames.watch(this) { Frames.home }
         vm.load() // تغيير لغة الجهاز يعيد إنشاء الشاشة، فتُقرأ الأسماء من جديد.
+        vm.checkNotesAccess() // قبل أول رسم، فلا تظهر الرئيسية بلا زرها ثم يقفز إليها.
         setContent {
             val backdrop = vm.backdrop ?: return@setContent
             LaunchedEffect(backdrop.light) { enableEdgeToEdge(backdrop.light) }
@@ -60,7 +61,7 @@ class MainActivity : ComponentActivity() {
         wasHidden = false
         vm.opened = null
         Shell.look()
-        vm.checkNotesAccess()
+        vm.recheckNotesAccess()
         lifecycleScope.launch {
             // بعد تشغيل الجوال يبدأها النظام وحده خلال ثوانٍ.
             delay(RESTORE_MS)

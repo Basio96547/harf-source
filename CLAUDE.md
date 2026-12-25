@@ -9,7 +9,7 @@
 - الرئيسية: `MainActivity.kt`، `HomeScreen.kt` (الصفحات والإيماءات وما يُفتح فوقها)، `Board.kt` (ترتيب الخانات كله، وله اختبارات)، `Tiles.kt`، `Desk.kt` (قياس الخانات والسحب)، `Folder.kt`، `EditMode.kt`، `SidePage.kt`، `AppItem.kt`، `GlassMenu.kt`، `Shortcuts.kt`، `NextApps.kt` (شريط ما ستفتحه)، `Cleanup.kt` (تطبيقات لا تستخدمها).
 - الأدوات: `Widgets.kt` (المضيف)، `WidgetPicker.kt`، `WidgetFrame.kt` (تغيير الحجم)، `WidgetSize.kt` (وله اختبارات).
 - الدرج والإعدادات: `Drawer.kt`، `DrawerOrder.kt` و`AppSearch.kt` (ولهما اختبارات)، `HomeSettings.kt` وخياراتها في `Options.kt`، `Themes.kt` (خلفيات مرسومة)، `Backup.kt` (وله اختبارات)، `Sheet.kt` (لوحة تصعد من الأسفل).
-- اللوحة: `Panel.kt`، `PanelHead.kt`، `Toggles.kt`، `Levels.kt` (السطوع والصوت)، `VolumePanel.kt`، `InUse.kt` (من يستعمل الكاميرا والميكروفون)، `PowerCard.kt`، `Banner.kt` (الإشعار الواصل)، `NearCard.kt` (قائمتا الواي فاي والبلوتوث بضغطة مطولة على مفتاحيهما)، `Nets.kt` (ما فيهما وترتيبه، وله اختبارات)، `ShellNets.kt` (قراءتهما والاتصال عبر Shizuku).
+- اللوحة: `Panel.kt`، `PanelHead.kt`، `Toggles.kt`، `PanelCopy.kt` (متى تُجدَّد اللوحة المخفية، وله اختبارات)، `Levels.kt` (السطوع والصوت)، `VolumePanel.kt`، `InUse.kt` (من يستعمل الكاميرا والميكروفون)، `PowerCard.kt`، `Banner.kt` (الإشعار الواصل)، `NearCard.kt` (قائمتا الواي فاي والبلوتوث بضغطة مطولة على مفتاحيهما)، `Nets.kt` (ما فيهما وترتيبه، وله اختبارات)، `ShellNets.kt` (قراءتهما والاتصال عبر Shizuku).
 - فوق التطبيقات: `Takeover.kt` (خدمة إمكانية الوصول: متى يظهر كل شيء، ونوافذه)، `Switcher.kt` و`Recents.kt` (آخر التطبيقات)، `Windows.kt` (تقسيم الشاشة والنافذة العائمة)، `Shade.kt` (اللوحة نفسها فوق أي تطبيق)، `HomeSwipe.kt` (السحب من أسفل الشاشة)، `EdgePanel.kt`، `Bubbles.kt`، `CardActivity.kt` (بطاقة فوق أي تطبيق).
 - التشغيل: `Setup.kt` (ما ينقص حرف ليحل محل واجهة الجوال، وزر «شغّل الكل» عبر `ShellService.setUp`). و`Undo.kt` (تنبيه توقف Shizuku، و«أرجع كل شيء كما كان»، ولهما اختبارات).
 - القفل: `LockActivity.kt`، `LockScreen.kt`، `LockGlyph.kt`، `DayWord.kt` (كلمة اليوم)، `Corners.kt` (زرا الزاويتين)، `NowBar.kt`، `NoteCards.kt` (بطاقات الإشعارات، مشتركة).
@@ -80,7 +80,7 @@
 - «One UI Home» لا يُحذف ولا يُعطَّل: إيماءات سامسونج وشاشة آخر التطبيقات منه.
 - التسليم يمر بـ`tools/embed-profile.sh` بعد `assembleRelease`: بدونه يثبّت أندرويد حرف بلا ترجمة (`verify`) فيتقطع حتى ليلة على الشاحن. الفحص: `adb shell pm art dump app.harf.launcher` يجب أن يقول `speed-profile`.
 - الزجاج الذي ليس خلفه إلا الخلفية يُرسم مباشرة من `Soft.kt` بلا طبقة ولا `RenderEffect`، فلا بد أن يُعطى مصدره `zoom`. وغيره يبقى على الطبقة.
-- `Panel(shown = false)` تُبنى مخفية حين تسكن الرئيسية. ما يحسب أو يتحرك بلا توقف (الموسيقى، التقدم، الملخص، `Habits.update`) لا يعمل إلا مع `shown`.
+- `Panel(shown = false)` تُبنى مخفية حين تسكن الرئيسية، ولا تُهدم ولا تُبنى والرئيسية متروكة أو حركة الرجوع تعمل (`PanelCopy`). ما يحسب أو يتحرك بلا توقف (الموسيقى، التقدم، الملخص، `Habits.update`) لا يعمل إلا مع `shown`.
 - `ShellNets.kt` ينادي النظام باسم `com.android.shell`: باسم غيره يرفضه الواي فاي، وبلا `BluetoothServiceManager` لا محوّل بلوتوث في عملية Shizuku.
 - كلمة مرور الواي فاي لا تمر بـ`ShellService.run` ولا بأمر ولا سجل، ولا تُحفظ في `rememberSaveable`. وقائمتاه لا تقرآن شيئًا إلا وهما ظاهرتان.
 - التقرير يُنسخ ويُرسل خارج الجوال بيد صاحبه: لا يدخله اسم تطبيق ولا شبكة ولا جهة اتصال ولا نص إشعار أو أمر، وما يُسأل عنه النموذجان فيه جمل مصنوعة.
