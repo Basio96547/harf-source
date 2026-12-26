@@ -128,7 +128,7 @@ class LockActivity : ComponentActivity() {
         if (!volume || dimmer.state == Dimmer.State.Bright && !stirred) return false
         // الرفع والتكرار يتبعان الضغطة التي نوّرتها.
         stirred = event.action == KeyEvent.ACTION_DOWN
-        if (stirred && event.repeatCount == 0) dimmer.stir()
+        if (stirred && event.repeatCount == 0) { dimmer.used(); dimmer.stir() }
         return !getSystemService(AudioManager::class.java).isMusicActive
     }
 

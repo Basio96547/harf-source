@@ -78,12 +78,12 @@ fun SummaryCard(summary: Summary, glass: GlassSource, modifier: Modifier, onOpen
             .padding(vertical = 8.dp),
     ) {
         AnimatedContent(
-            summary,
             // إشعار جديد لم يغيّر السطرين لا يحرّكهما.
-            contentKey = { shown -> shown.lines.map { it.first } },
+            rememberSame(summary, by = summary.lines.map { it.first }),
             transitionSpec = { fadeIn() togetherWith fadeOut() using SizeTransform(clip = false) { _, _ -> spring(dampingRatio = .78f, stiffness = 420f) } },
             label = "summary",
-        ) { shown ->
+        ) {
+            val shown = it.value
             Column(Modifier.fillMaxWidth()) {
                 if (!shown.works) Text(
                     shown.lines.first().first,

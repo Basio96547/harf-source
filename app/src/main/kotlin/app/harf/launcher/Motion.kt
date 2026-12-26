@@ -28,10 +28,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.InternalComposeUiApi
@@ -334,6 +337,14 @@ fun swap() = ContentTransform(
     fadeIn(spring(stiffness = 420f)), fadeOut(spring(stiffness = 900f)),
     sizeTransform = SizeTransform(clip = false) { _, _ -> spring(dampingRatio = .72f, stiffness = 420f) },
 )
+
+/**
+ * ما يُعطى لـ`AnimatedContent` حين يتجدد الشيء نفسه كل حين: يبقى واحدًا ما بقي [by]، وتحديثه بلا حركة.
+ * أما `contentKey` فلا يصلح لما يتجدد والشاشة مخفية، كأغنية تُوقف وأنت في تطبيقها: ساعة الحركة واقفة هناك،
+ * فلا ينتهي التبديل، ويعيد Compose التركيب مع كل إطار حتى ترجع إلى الرئيسية. لا يظهر منه شيء إلا في البطارية.
+ */
+@Composable
+fun <T> rememberSame(now: T, by: Any?): State<T> = key(by) { rememberUpdatedState(now) }
 
 /** ينضغط تحت الإصبع ويرتد كالهلام. */
 @Composable

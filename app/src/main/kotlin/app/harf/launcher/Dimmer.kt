@@ -9,6 +9,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.BatteryManager
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -25,7 +26,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** أطول مدة تبقى فيها الشاشة خافتة بلا شاحن، حفظًا للبطارية. */
+/** أطول مدة تبقى فيها الشاشة خافتة بلا شاحن وبلا أن تلمسها، حفظًا للبطارية. */
 private const val DIM_LIMIT_MS = 20 * 60_000L
 /** تغطية أقصر من هذا قد تكون يدًا مرّت فوق الجوال. */
 private const val COVERED_MS = 3_000L
@@ -33,6 +34,9 @@ private const val COVERED_MS = 3_000L
 private const val LIFT_ANGLE = 18f
 private const val STILL_MS = 700L
 private const val LIFT_MS = 1_500L
+
+/** ما بقي من [DIM_LIMIT_MS] منذ آخر مرة استعملتَه فيها. */
+fun dimLeft(usedAt: Long, now: Long) = (usedAt + DIM_LIMIT_MS - now).coerceIn(0, DIM_LIMIT_MS)
 
 /**
  * الخفوت بدل الإطفاء: حين تنطفئ الشاشة يوقظها حرف خافتة على شاشة القفل.
@@ -60,6 +64,8 @@ class Dimmer(private val context: Context) {
     /** الجوال مفتوح فعلًا وشاشة القفل ظاهرة، كأن تعرّف النظام على الوجه ولم تُسحب. */
     var open = false
     private var opens = 0
+    /** آخر مرة استعملتَ فيها الجوال بيدك. إشعار ينوّرها لا يغيّره، وإلا لم تنطفئ أبدًا والإشعارات تتوالى. */
+    private var usedAt = 0L
 
     /**
      * ما يلي انطفاء الشاشة. زر التشغيل وهي خافتة ينوّرها، كما في AOD.
@@ -80,7 +86,10 @@ class Dimmer(private val context: Context) {
         startDim = next == Next.Dim
         state = if (startDim) State.Dim else State.Bright
         starts++
+        used()
     }
+
+    fun used() { usedAt = SystemClock.elapsedRealtime() }
 
     fun stir() { if (!covered) stirs++ }
 
@@ -89,6 +98,7 @@ class Dimmer(private val context: Context) {
         if (state == State.Bright) return Next.Dim.also(::start)
         covered = false
         stirs++
+        used()
         return Next.Bright
     }
 
@@ -103,7 +113,7 @@ class Dimmer(private val context: Context) {
             tilt = if (tilt.isNaN()) angle else tilt + (angle - tilt) * .3f
             if (abs(tilt - last) > 2f) { last = tilt; movedAt = now }
             if (now - movedAt >= STILL_MS) { rest = tilt; restAt = now }
-            else if (restAt > 0 && now - restAt < LIFT_MS && tilt - rest > LIFT_ANGLE) { restAt = 0; stir() }
+            else if (restAt > 0 && now - restAt < LIFT_MS && tilt - rest > LIFT_ANGLE) { restAt = 0; used(); stir() }
         }
     }
 
@@ -130,7 +140,11 @@ class Dimmer(private val context: Context) {
     suspend fun rests(show: suspend (resting: Boolean) -> Unit) {
         while (true) {
             var hidden: Boolean?
-            do hidden = withTimeoutOrNull(DIM_LIMIT_MS) { hidden().first { it } } while (hidden == null && plugged())
+            do {
+                hidden = withTimeoutOrNull(dimLeft(usedAt, SystemClock.elapsedRealtime())) { hidden().first { it } }
+                val stays = hidden == null && plugged()
+                if (stays) used()
+            } while (stays)
             covered = hidden != null
             state = State.Rest
             show(true)

@@ -189,7 +189,7 @@ fun LockScreen(
         // والشاشة مضيئة تظهر الموسيقى والمؤقت بين الزاويتين، فلا يتكرران في الجزيرة.
         val barUp = dimmer.state == Dimmer.State.Bright && !placing
         val inIsland = !barUp || Live.power != null || Live.recording != null
-        Island(vm, Modifier.graphicsLayer { alpha = lerp(.7f, 1f, wake.level) * (1 - wake.rest) }, shown = inIsland, open = island) { then -> open(then = then) }
+        Island(vm, Modifier.graphicsLayer { alpha = lerp(.7f, 1f, wake.level) * (1 - wake.rest) }, shown = inIsland, still = dimmer.state != Dimmer.State.Bright, open = island) { then -> open(then = then) }
         // خارج العمود لأنها تبقى مكانها بينما يرتفع الباقي مع الإصبع.
         LockSign(
             kind, guard, phase, { lift.value }, ink, dimmer.state != Dimmer.State.Bright,
@@ -311,6 +311,7 @@ private fun rememberWake(phase: LockPhase, dimmer: Dimmer, staysDim: Boolean): W
     }
     // الإشعار المهم ينوّرها كاللمسة، إلا وهي في الجيب.
     LaunchedEffect(Unit) { snapshotFlow { Notes.arrival }.drop(1).collect { dimmer.stir() } }
+    LaunchedEffect(wake.touches) { dimmer.used() }
     LaunchedEffect(phase, wake.touches, dimmer.stirs, dimmer.starts) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             val ease = FastOutSlowInEasing

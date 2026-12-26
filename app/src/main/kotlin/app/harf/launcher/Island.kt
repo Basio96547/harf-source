@@ -83,6 +83,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -147,6 +148,7 @@ private val SOFT = Color(0xB3FFFFFF)
  * الضغط يعيدك إلى التطبيق، والضغط المطوّل أو السحب لأسفل يفتح أزرار التحكم، وهي لا توقف شيئًا بنفسها.
  * [act] يفتح القفل أولًا إن كان الجوال مقفلًا.
  * فوق التطبيقات الأخرى ([Takeover]) تختفي حين تكون [shown] خاطئة، وتنطوي مع [outside]، وتخبر بمكانها في [onBounds].
+ * و[still] للشاشة الخافتة: لا يتحرك فيها ما لا ينظر إليه أحد، ساعات والجوال على الطاولة.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -154,6 +156,7 @@ fun Island(
     vm: LauncherViewModel,
     modifier: Modifier = Modifier,
     shown: Boolean = true,
+    still: Boolean = false,
     outside: Int = 0,
     onBounds: (Rect) -> Unit = {},
     /** كم اتسعت، من 0 إلى 1. ومن يعرض الشريط العلوي يخفيه بها، فلا يظهر طرفه من خلف زواياها. */
@@ -278,10 +281,10 @@ fun Island(
                         Cover(vm, live, 21.dp, 6.5.dp)
                         // مؤقت يعمل مع الموسيقى: وقته أهم من أعمدتها.
                         val timer = Live.timer
-                        if (timer == null) Beats(live.isPlaying, Modifier.padding(end = 3.dp).size(19.dp, 15.dp)) else FixedHeight { Left(timer, SMALL_SP, AMBER, short = true) }
+                        if (timer == null) Beats(live.isPlaying && !still, Modifier.padding(end = 3.dp).size(19.dp, 15.dp)) else FixedHeight { Left(timer, SMALL_SP, AMBER, short = true) }
                     }
                     is Recording -> {
-                        Pulse(Modifier.padding(start = 5.dp).size(10.dp))
+                        Pulse(Modifier.padding(start = 5.dp).size(10.dp), still)
                         FixedHeight { Elapsed(live, SMALL_SP) }
                     }
                     is Countdown -> {
@@ -343,16 +346,16 @@ private fun nameOf(live: Any) = when (live) {
 /** ما يعمل يذوب أحده في الآخر، أما تحديث الشيء نفسه فبلا حركة. */
 @Composable
 private fun Kind(now: Any, modifier: Modifier, content: @Composable (Any) -> Unit) =
-    AnimatedContent(now, modifier, transitionSpec = { swap() using null }, contentKey = { it::class }, label = "kind") { content(it) }
+    AnimatedContent(rememberSame(now, by = now::class), modifier, transitionSpec = { swap() using null }, label = "kind") { content(it.value) }
 
 @Composable
 fun Cover(vm: LauncherViewModel, media: Playing, size: Dp, corner: Dp) {
     // كل تحديث من المشغّل يحمل نسخة جديدة من الصورة نفسها، فلا يتحرك الغلاف إلا مع مقطع آخر.
     AnimatedContent(
-        media,
-        transitionSpec = { fadeIn() + scaleIn(initialScale = .7f) togetherWith fadeOut() + scaleOut() },
-        contentKey = { Triple(it.packageName, it.title, it.art != null) }, label = "cover",
-    ) { shown ->
+        rememberSame(media, by = Triple(media.packageName, media.title, media.art != null)),
+        transitionSpec = { fadeIn() + scaleIn(initialScale = .7f) togetherWith fadeOut() + scaleOut() }, label = "cover",
+    ) {
+        val shown = it.value
         val art = shown.art ?: vm.apps?.find { it.component.packageName == shown.packageName }?.icon
         if (art != null) Image(art, contentDescription = null, Modifier.size(size).clip(RoundedCornerShape(corner)), contentScale = ContentScale.Crop)
     }
@@ -365,10 +368,11 @@ private fun Beats(playing: Boolean, modifier: Modifier) {
     var clock by remember { mutableFloatStateOf(0f) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(playing) {
-        // 30 رسمة في الثانية تكفيها، ولا تُبقي الشاشة على أعلى تردد.
+        // 30 رسمة في الثانية تكفيها.
         if (playing) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { delay(33); clock += .033f } }
     }
-    Canvas(modifier) {
+    // وطلبها يقولها للنظام: بلا طلب ترث ما حولها، وهو أعلى تردد، فتبقى الشاشة عليه ما دامت الموسيقى تعمل.
+    Canvas(modifier.preferredFrameRate(BEAT_RATE)) {
         val wide = size.width / 7
         for (i in 0..3) {
             val wave = .5f + .28f * sin(clock * (7.1f + i * 1.7f) + i * 1.9f) + .22f * sin(clock * (11.3f - i * 1.3f) + i)
@@ -379,15 +383,17 @@ private fun Beats(playing: Boolean, modifier: Modifier) {
 }
 
 private val BEAT = Color(0xFFFFB199)
+private const val BEAT_RATE = 30f
 
 @Composable
-private fun Pulse(modifier: Modifier) {
+private fun Pulse(modifier: Modifier, still: Boolean = false) {
     val glow = remember { Animatable(1f) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(Unit) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { glow.animateTo(.35f, spring(stiffness = 60f)); glow.animateTo(1f, spring(stiffness = 60f)); delay(400) } }
+    LaunchedEffect(still) {
+        if (still) glow.snapTo(1f)
+        else lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { glow.animateTo(.35f, spring(stiffness = 60f)); glow.animateTo(1f, spring(stiffness = 60f)); delay(400) } }
     }
-    Canvas(modifier) { drawCircle(RED, alpha = glow.value) }
+    Canvas(modifier.preferredFrameRate(BEAT_RATE)) { drawCircle(RED, alpha = glow.value) }
 }
 
 fun clockText(ms: Long): String {
@@ -516,7 +522,8 @@ private fun Progress(media: Playing) {
     var held by remember { mutableStateOf<Float?>(null) }
     val current by rememberUpdatedState(media)
     val canSeek = media.can(PlaybackState.ACTION_SEEK_TO)
-    LaunchedEffect(media) { while (true) { at = media.position(); delay(500) } }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(media) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { at = media.position(); delay(500) } } }
     val thick by animateFloatAsState(if (held == null) 1f else 1.8f, spring(.6f, 500f), label = "thick")
     val style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
@@ -562,9 +569,9 @@ private fun Running(title: String, actions: List<Notification.Action>, mark: @Co
             Text(title, color = Color.White, style = MaterialTheme.typography.labelLarge.copy(lineHeight = 22.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             time()
         }
-        AnimatedContent(actions, transitionSpec = { swap() }, contentKey = { all -> all.map { it.title.toString() } }, label = "actions") { actions ->
+        AnimatedContent(rememberSame(actions, by = actions.map { it.title.toString() }), transitionSpec = { swap() }, label = "actions") { shown ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                for (action in actions) Pill(action.title.toString()) { context.send(action.actionIntent) }
+                for (action in shown.value) Pill(action.title.toString()) { context.send(action.actionIntent) }
             }
         }
     }
