@@ -198,6 +198,12 @@ object Shell {
         try { service?.watchLight(listener, width, height) == true } catch (_: RemoteException) { false }
     }
 
+    /** لوحة الصوت فوق التطبيقات. false إن لم يقدر الجوال، أو لم تعد إليه بعدُ من خدمة قديمة. */
+    fun takeVolume(relay: VolumeRelay) = inTurn.async {
+        try { service?.takeVolume(relay, relay.system)?.also { relay.system = it } != null } catch (_: RemoteException) { false }
+    }
+    fun giveVolume() = inTurn.launch { try { service?.giveVolume() } catch (_: RemoteException) { } }
+
     /** لوحة النظام نفسها، لزر في لوحتنا. */
     fun openShade() {
         Takeover.lendShade()

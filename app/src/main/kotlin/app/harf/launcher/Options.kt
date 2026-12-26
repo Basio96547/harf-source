@@ -73,6 +73,8 @@ class Options(context: Context) {
 
     /** شريطنا العلوي بدل شريط الجوال داخل التطبيقات. */
     var barOverApps by saved(true, { getBoolean("barOverApps", it) }) { putBoolean("barOverApps", it) }
+    /** [VolumeOver]، ويحتاج Shizuku. */
+    var volumeOverApps by saved(true, { getBoolean("volumeOverApps", it) }) { putBoolean("volumeOverApps", it) }
     /** [FourthFirst]، ويحتاج Shizuku. */
     var fourthFirst by saved(true, { getBoolean("fourthFirst", it) }) { putBoolean("fourthFirst", it) }
     /** كم تنزل الجزيرة والشريط العلوي عن الموضع الذي يعلنه الجوال للكاميرا، بوحدة dp. */

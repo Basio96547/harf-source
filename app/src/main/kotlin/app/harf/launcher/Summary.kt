@@ -16,6 +16,8 @@ fun List<Note>.toSummarize(privacy: Privacy) = filter { it.isListed(privacy) && 
 private const val LINE = 45
 private const val SENDER = 16
 private const val MORE = "…"
+/** أقل ثقة يُعدّ بها الإشعار إعلانًا أو من النظام فلا يُذكر نصه. */
+private const val SURE = .9f
 
 /**
  * سطران من كلام الإشعارات نفسها، الأهم أولًا. لا كلمة فيهما من عند النموذج: هو يصنّف فقط عبر [read]، وتعيد نصيب كل صنف.
@@ -68,7 +70,9 @@ private fun kindOf(note: Brief, read: (String, String) -> FloatArray): Notice {
     if (!coupon && CODE_TALK in normal && CODE_WORD in normal && codeIn(note.text) != null) return Notice.Otp
     val shares = read(note.title, note.text)
     val kind = Notice.entries[shares.indices.maxBy(shares::get)]
-    return if (kind == Notice.Otp && coupon) Notice.Promo else kind
+    if (kind == Notice.Otp && coupon) return Notice.Promo
+    // «ابعث لي عرض السعر اليوم» من عميل تشبه إعلانًا، والثقة بها أقل. فالمشكوك فيه يُذكر بنصه بعد كل مهم، ولا يُعد بلا نص.
+    return if (kind > Notice.Transact && shares[kind.ordinal] < SURE) Notice.Transact else kind
 }
 
 // بلا \w و\b و\d: معناها مع العربية في أندرويد غير معناها في اختبارات الكمبيوتر.

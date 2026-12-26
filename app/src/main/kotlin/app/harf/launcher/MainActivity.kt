@@ -78,13 +78,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (!safe) vm.widgets.start()
+        if (!safe) vm.widgets.start(this)
     }
 
     override fun onStop() {
         super.onStop()
         if (safe) return
-        vm.widgets.stop()
+        vm.widgets.stop(this)
         // أُطفئت والرئيسية ظاهرة: تُجهَّز شاشة القفل قبل أن يصل خبر الشاشة.
         (application as Harf).checkScreen()
         wasHidden = true

@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
+import android.os.IInterface
 import android.os.Looper
 import android.os.RemoteException
 import android.provider.Settings
@@ -39,6 +40,15 @@ private const val SEEK_LOOK_MS = 500L
 class ShellService : IShell.Stub() {
     private val main = Handler(Looper.getMainLooper())
     private val tasks by lazy { Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)!! }
+
+    // إن توقف Shizuku أنهاها مباشرة بلا [destroy].
+    init { Runtime.getRuntime().addShutdownHook(Thread(::giveVolume)) }
+
+    /** خدمة نظام لا يعرضها أندرويد للتطبيقات. */
+    private fun hidden(name: String, type: String) =
+        asInterface(Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, name) as IBinder, type)
+    private fun asInterface(binder: IBinder, type: String): Any =
+        Class.forName("$type\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, binder)
 
     override fun destroy() {
         restorePower()
@@ -87,10 +97,7 @@ class ShellService : IShell.Stub() {
     /** يجهّز كود التطبيق كاملًا للمعالج، ولا يفعل شيئًا إن كان مجهّزًا. */
     override fun speedUp(packageName: String) { run("cmd", "package", "compile", "-m", "speed-profile", packageName) }
 
-    private val statusBar by lazy {
-        val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "statusbar")
-        Class.forName("com.android.internal.statusbar.IStatusBarService\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, binder)!!
-    }
+    private val statusBar by lazy { hidden("statusbar", "com.android.internal.statusbar.IStatusBarService") }
     /** المنع مربوط بهذا، فيلغيه النظام وحده إن انتهت هذه العملية. */
     private val blockToken = Binder()
     private var blockOwner: IBinder? = null
@@ -98,7 +105,7 @@ class ShellService : IShell.Stub() {
     override fun block(owner: IBinder, what: Int): Boolean = try {
         if (blockOwner == null) {
             // اختفى حرف، ولو بحذفه: يعود كل شيء إلى النظام.
-            owner.linkToDeath({ block(owner, 0); blockOwner = null; restorePopups() }, 0)
+            owner.linkToDeath({ block(owner, 0); blockOwner = null; restorePopups(); giveVolume() }, 0)
             blockOwner = owner
         }
         statusBar.call("disable", what and (SYSTEM_SHADE or SYSTEM_GESTURES or SYSTEM_MARKS), blockToken, "com.android.shell")
@@ -211,10 +218,7 @@ class ShellService : IShell.Stub() {
         false
     }
 
-    private val phone by lazy {
-        val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "phone")
-        Class.forName("com.android.internal.telephony.ITelephony\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, binder)
-    }
+    private val phone by lazy { hidden("phone", "com.android.internal.telephony.ITelephony") }
 
     /** دوال مخفية كما في [picture]. */
     private fun <T> phoned(refused: T, what: Any.() -> T): T = try {
@@ -249,6 +253,41 @@ class ShellService : IShell.Stub() {
         val (sub, allowed) = cut ?: return
         cut = null
         allow(sub, allowed)
+    }
+
+    private val audio by lazy { hidden("audio", "android.media.IAudioService") }
+    private fun volumePanel() = (audio.call("getVolumeController") as IInterface?)?.asBinder()?.takeIf { it.isBinderAlive }
+    private var relay: IBinder? = null
+    private var systemVolume: IBinder? = null
+
+    @Synchronized
+    override fun takeVolume(relay: IBinder, system: IBinder?): IBinder? = try {
+        val called = Class.forName("$VOLUME_PANEL\$Stub").getMethod("getDefaultTransactionName", Int::class.java).invoke(null, VOLUME_CALL)
+        val now = volumePanel()
+        // بلا لوحة تُعاد له لا يُؤخذ منه شيء.
+        (if (now == relay) system else now)?.takeIf { called == "volumeChanged" }?.also {
+            systemVolume = it
+            this.relay = relay
+            val ours = asInterface(relay, VOLUME_PANEL)
+            audio.call("setVolumeController", ours)
+            // ما دامت اللوحة في علمه مخفية يعدّ كل ضغطة طلبًا لإظهارها، ولا يغيّر الصوت.
+            audio.call("notifyVolumeControllerVisible", ours, true)
+        }
+    } catch (e: Exception) { // دوال مخفية كما في [picture].
+        Log.w("harf", "volume not taken", e)
+        null
+    }
+
+    @Synchronized
+    override fun giveVolume() {
+        val system = systemVolume ?: return
+        systemVolume = null
+        try {
+            // قد تكون خدمة حرف الجديدة أخذتها، أو سجّلت واجهة النظام لوحة جديدة بعد تعطلها.
+            if (volumePanel().let { it == null || it == relay }) audio.call("setVolumeController", asInterface(system, VOLUME_PANEL))
+        } catch (e: Exception) {
+            Log.w("harf", "volume not returned", e)
+        }
     }
 
     override fun turnOff(restart: Boolean) { run("svc", "power", if (restart) "reboot" else "shutdown") }

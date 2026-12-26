@@ -66,4 +66,9 @@ interface IShell {
     boolean allow(int sub, long allowed) = 71;
     /** يسمح بـ[without] وحده ثواني ليبحث الجوال عن 4G، ثم يعيد [allowed] ولو اختفى حرف. true إن وجدها. */
     boolean seek(int sub, long allowed, long without) = 72;
+
+    // 80 إلى 89: لوحة الصوت.
+    /** يخبر النظام [relay] بدل لوحته كلما أراد إظهارها، وتعود له إن اختفى حرف أو انتهت الخدمة. يعيد لوحته، وهي [system] إن كان [relay] مكانها أصلًا، أو null إن لم يقدر الجوال. */
+    @nullable IBinder takeVolume(IBinder relay, @nullable IBinder system) = 80;
+    void giveVolume() = 81;
 }
