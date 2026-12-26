@@ -213,7 +213,7 @@ class ShellService : IShell.Stub() {
 
     private val phone by lazy {
         val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "phone")
-        Class.forName("com.android.internal.telephony.ITelephony\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, binder)!!
+        Class.forName("com.android.internal.telephony.ITelephony\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, binder)
     }
 
     /** دوال مخفية كما في [picture]. */
