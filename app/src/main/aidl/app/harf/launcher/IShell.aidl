@@ -29,6 +29,12 @@ interface IShell {
     boolean watchLight(ILight listener, int width, int height) = 11;
     /** [toggle] اسم في Toggle، وترجع false لما رفضه الجوال أو لا يعرفه. */
     boolean turn(String toggle, boolean on) = 20;
+    /** أزرار لوحة الجوال كما يكتبها tilesIn. */
+    List<String> tiles() = 21;
+    /** ما يعمل من مفاتيح لا يقرأ حالها تطبيق عادي، بأسمائها في Toggle. */
+    List<String> lit() = 22;
+    /** يضغط زر تطبيق في لوحة الجوال. و[idle] يحتاج أن تُفتح لوحته لحظة. */
+    boolean pressTile(String component, boolean idle) = 23;
 
     // 30 إلى 39: التطبيقات بالخلفية وقائمة الطاقة.
     /** يغلق التطبيق كما تغلقه شاشة النظام. false إن رفض الجوال. */
