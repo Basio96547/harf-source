@@ -129,16 +129,16 @@ fun SidePage(vm: LauncherViewModel, glass: GlassSource, modifier: Modifier) {
             }
         }
         if (!vm.options.locked) item(key = "add") {
-            Box(Modifier.animateItem(placementSpec = spring(.75f, 380f)).fillMaxWidth(), contentAlignment = Alignment.Center) { GlassButton(glass, "أضِف أداة") { widgets.choosing = true } }
+            Box(Modifier.animateItem(placementSpec = spring(.75f, 380f)).fillMaxWidth(), contentAlignment = Alignment.Center) { GlassButton(glass, "أضِف أداة") { widgets.choosing = { widgets.fillSide(widgets.side + it) } } }
         }
     }
 }
 
-/** قائمة أدوات الصفحة الجانبية، بملء الشاشة فوق كل شيء، فمكانها جذر الرئيسية لا الصفحة نفسها. */
+/** قائمة الأدوات للصفحة الجانبية وشاشة القفل، بملء الشاشة فوق كل شيء، فمكانها جذر الرئيسية. */
 @Composable
 fun SidePicker(vm: LauncherViewModel, glass: GlassSource) {
     val widgets = vm.widgets
-    if (widgets.choosing) WidgetPicker(vm, glass, onPick = { widgets.fillSide(widgets.side + it) }) { widgets.choosing = false }
+    widgets.choosing?.let { WidgetPicker(vm, glass, onPick = it) { widgets.choosing = null } }
 }
 
 /** اسم اليوم بكشيدته كما في شاشة القفل، وتحته التاريخان. */

@@ -228,6 +228,10 @@ fun LockScreen(
                 val minute by now
                 Glances(harf.charge, harf.status, minute, ink, { then -> open(then = then) }, Modifier.padding(top = 6.dp))
             }
+            LockWidget(vm, { then -> open(then = then) }, Modifier.align(Alignment.CenterHorizontally).graphicsLayer {
+                alpha = wake.level
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            })
             NoteCards(vm, glass, privacy, { wake.level }, act = { then -> open(then = then) }, Modifier.weight(1f).fillMaxWidth())
             // الأزرار 56 وتحتها 20 وفوقها فاصلان، وفوق العلامة 10.
             if (hasFinger) Spacer(Modifier.height(sensorRoom(vm.sensorY, taken = WindowInsets.systemBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + 102.dp)))

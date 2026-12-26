@@ -61,6 +61,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
@@ -89,6 +90,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -107,7 +109,8 @@ private val BUTTON_MAX = 84.dp
 enum class Toggle(val label: String) {
     Wifi("واي فاي"), Data("البيانات"), Bluetooth("بلوتوث"), Airplane("الطيران"),
     Torch("الكشاف"), Vibrate("اهتزاز"), Quiet("عدم الإزعاج"), Dark("داكن"),
-    Rotate("دوران الشاشة"), Location("الموقع"), Saver("توفير الطاقة"), Nfc("NFC"), Hotspot("نقطة اتصال"), Shot("لقطة شاشة");
+    Rotate("دوران الشاشة"), Location("الموقع"), Saver("توفير الطاقة"), Nfc("NFC"), Hotspot("نقطة اتصال"), Shot("لقطة شاشة"),
+    Eyes("راحة العينين"), Dim("خفت إضافي");
 
     companion object {
         /** ما يظهر قبل أن تختار. وبقيتها تنتظر في التعديل. */
@@ -123,9 +126,9 @@ private val Context.noteManager get() = getSystemService(NotificationManager::cl
 
 private val NETWORKS = setOf(Toggle.Wifi, Toggle.Data, Toggle.Bluetooth, Toggle.Airplane)
 /** يبدّلها Shizuku، وبدونه تُفتح صفحتها. */
-private val SHELLED = NETWORKS + setOf(Toggle.Rotate, Toggle.Location, Toggle.Saver, Toggle.Nfc)
+private val SHELLED = NETWORKS + setOf(Toggle.Rotate, Toggle.Location, Toggle.Saver, Toggle.Nfc, Toggle.Hotspot, Toggle.Eyes, Toggle.Dim)
 
-/** ما يعمل الآن من مفاتيح النظام. الكشاف له مراقبه الخاص [rememberTorch]. ولا تُسأل خدمة عن زر ليس في [among]. */
+/** ما يعمل الآن من مفاتيح النظام. الكشاف له مراقبه الخاص [rememberTorch]، وما لا يقرؤه تطبيق عادي من آخر [PhoneTiles.look]. ولا تُسأل خدمة عن زر ليس في [among]. */
 fun Context.togglesOn(among: Collection<String> = Toggle.FIRST): Set<Toggle> = buildSet {
     fun ask(toggle: Toggle, isOn: () -> Boolean) { if (toggle.name in among && isOn()) add(toggle) }
     ask(Toggle.Rotate) { Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) != 0 }
@@ -140,6 +143,7 @@ fun Context.togglesOn(among: Collection<String> = Toggle.FIRST): Set<Toggle> = b
     if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) add(Toggle.Vibrate)
     if (noteManager.currentInterruptionFilter > NotificationManager.INTERRUPTION_FILTER_ALL) add(Toggle.Quiet)
     if (resources.configuration.isNightModeActive) add(Toggle.Dark)
+    addAll(PhoneTiles.lit)
 }
 
 // ACCESS_NETWORK_STATE يكفي هنا، والفاحص لا يعرفه.
@@ -164,7 +168,9 @@ fun Context.openPage(toggle: Toggle) = when (toggle) {
     Toggle.Location -> page(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
     Toggle.Saver -> page(Settings.ACTION_BATTERY_SAVER_SETTINGS)
     Toggle.Nfc -> page(Settings.ACTION_NFC_SETTINGS)
-    // لا يسمح أندرويد لغير النظام بتشغيلها، واسم صفحتها ليس في واجهته المعلنة.
+    Toggle.Eyes -> page(if (samsung) Settings.ACTION_DISPLAY_SETTINGS else Settings.ACTION_NIGHT_DISPLAY_SETTINGS)
+    Toggle.Dim -> page(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+    // اسم صفحتها ليس في واجهة أندرويد المعلنة.
     Toggle.Hotspot -> page("android.settings.TETHER_SETTINGS")
     Toggle.Torch, Toggle.Shot -> Unit
 }
@@ -272,9 +278,22 @@ fun Toggles(vm: LauncherViewModel, glass: GlassSource, split: Split, editing: Bo
         onPauseOrDispose { context.contentResolver.unregisterContentObserver(observer) }
     }
 
+    suspend fun look() {
+        PhoneTiles.look(context, vm.apps ?: return, options.toggles)
+        // أول مرة: ما في لوحة الجوال وليس هنا يُضاف بعد أزرارك، بترتيبه هناك.
+        if (!options.tookTiles && PhoneTiles.order.isNotEmpty()) {
+            options.tookTiles = true
+            options.toggles += PhoneTiles.order.filter { Toggle.of(it) != null || it in PhoneTiles.known } - options.toggles.toSet()
+        }
+        on = context.togglesOn(options.toggles)
+    }
+    LaunchedEffect(visible, Shell.ready, vm.apps) { if (visible || !PhoneTiles.looked) look() }
+
     val apps = remember(vm.apps) { vm.apps.orEmpty().associateBy { it.key } }
-    val shown = options.toggles.filter { Toggle.of(it) != null || it in apps }
-    val all = if (editing) shown + (Toggle.entries.map { it.name } - shown.toSet()) else shown
+    val tiles = PhoneTiles.known
+    val vpn = (context.applicationContext as Harf).status.vpn
+    val shown = options.toggles.filter { Toggle.of(it) != null || it in apps || it in tiles }
+    val all = if (editing) shown + (Toggle.entries.map { it.name } + PhoneTiles.order.filter { it in tiles } - shown.toSet()).distinct() else shown
     val spots = remember { mutableMapOf<String, Animatable<Offset, AnimationVector2D>>() }
     var dragged by remember { mutableStateOf<String?>(null) }
     var finger by remember { mutableStateOf(Offset.Zero) }
@@ -289,34 +308,58 @@ fun Toggles(vm: LauncherViewModel, glass: GlassSource, split: Split, editing: Bo
                 val spotted = place.then(if (!editing) Modifier else Modifier.moves(hidden, rtl, shown.size, { finger }, onStart = { dragged = id; finger = slot(i) }, onMove = { at, index ->
                     finger = at
                     if (shown.indexOf(id) != index) {
-                        options.toggles = Toggle.move(shown, id, index)
+                        options.toggles = Toggle.move(shown, id, index) + (options.toggles - shown.toSet())
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     }
                 }, onEnd = {
                     scope.launch { spot.snapTo(finger); dragged = null }
                 }))
                 val toggle = Toggle.of(id)
-                if (toggle == null) apps[id]?.let { app ->
+                val tile = tiles[id]
+                if (tile != null) Tile(
+                    glass, tile.label, if (tile.vpn) vpn else PhoneTiles.on[id], i, spotted, editing, hidden, visible, "افتح صفحته",
+                    onHold = { context.openPage(tile) },
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        if (editing) options.toggles = if (hidden) shown + id else shown - id
+                        else scope.launch {
+                            if (!PhoneTiles.press(tile)) return@launch context.openPage(tile)
+                            for (after in TILE_SETTLES_MS) { delay(after); look() }
+                        }
+                    },
+                ) { ink, _, beat -> scale(1 + abs(swing(beat, 1)) * .14f) { drawImage(tile.icon, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), colorFilter = ColorFilter.tint(ink)) } }
+                else if (toggle == null) apps[id]?.let { app ->
                     AppTile(glass, app, spotted, editing) { bounds ->
                         view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                         if (editing) options.toggles = shown - id else vm.launch(app, view, bounds)
                     }
                 } else Tile(
-                    glass, toggle, if (toggle == Toggle.Torch) torch.lit else toggle in on, spotted, editing, hidden, visible,
+                    glass, toggle.label, when (toggle) {
+                        Toggle.Shot -> null
+                        Toggle.Torch -> torch.lit
+                        // حالها من Shizuku وحده.
+                        Toggle.Eyes, Toggle.Dim, Toggle.Hotspot -> if (Shell.ready) toggle in on else null
+                        else -> toggle in on
+                    }, i, spotted, editing, hidden, visible,
+                    hold = if (toggle == Toggle.Torch || toggle == Toggle.Shot) null else if (toggle.hasList && Shell.ready) "افتح قائمته" else "افتح صفحته",
                     onHold = { if (toggle.hasList && Shell.ready) onList(toggle) else context.openPage(toggle) },
-                ) {
-                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                    val isOn = toggle in on
-                    if (editing) options.toggles = if (hidden) shown + id else shown - id
-                    else if (toggle == Toggle.Torch) torch.toggle()
-                    else if (toggle == Toggle.Shot) { close(); (context.applicationContext as Harf).power(PowerAction.Screenshot) }
-                    else scope.launch {
-                        // يستجيب للإصبع فورًا، ثم يعود إلى الحقيقة إن رُفض.
-                        if (toggle in SHELLED && Shell.ready) on = if (isOn) on - toggle else on + toggle
-                        context.flip(toggle, isOn)
-                        if (toggle in SHELLED) delay(SETTLES_MS)
-                        on = context.togglesOn(options.toggles)
-                    }
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        val isOn = toggle in on
+                        if (editing) options.toggles = if (hidden) shown + id else shown - id
+                        else if (toggle == Toggle.Torch) torch.toggle()
+                        else if (toggle == Toggle.Shot) { close(); (context.applicationContext as Harf).power(PowerAction.Screenshot) }
+                        else scope.launch {
+                            // يستجيب للإصبع فورًا، ثم يعود إلى الحقيقة إن رُفض.
+                            if (toggle in SHELLED && Shell.ready) on = if (isOn) on - toggle else on + toggle
+                            context.flip(toggle, isOn)
+                            if (toggle in SHELLED) { delay(SETTLES_MS); look() }
+                            on = context.togglesOn(options.toggles)
+                        }
+                    },
+                ) { ink, fill, beat ->
+                    val unit = size.width / 24
+                    scale(unit, unit, Offset.Zero) { glyph(toggle, ink, fill, beat) }
                 }
             } }
         },
@@ -343,6 +386,8 @@ private val WATCHED = listOf(Settings.Global.CONTENT_URI, Settings.System.getUri
 
 /** الشبكات تحتاج لحظات حتى تتبدل. */
 private const val SETTLES_MS = 2_500L
+/** زر تطبيق يخبر النظام بحاله متى شاء، فيُسأل عنه بعد كل مهلة منها. */
+private val TILE_SETTLES_MS = longArrayOf(500, 1_000, 2_000)
 
 private fun slot(i: Int) = Offset((i % PER_ROW).toFloat(), (i / PER_ROW).toFloat())
 
@@ -366,19 +411,19 @@ private fun Modifier.moves(hidden: Boolean, rtl: Boolean, count: Int, from: () -
     }
 }
 
-/** الحبر يملأ الدائرة من مركزها حين يعمل المفتاح، ورسمته تتحرك مرة مع كل تغيّر. */
+/** الحبر يملأ الدائرة من مركزها حين يعمل المفتاح، ورسمته [draw] تتحرك مرة مع كل تغيّر. و[isOn] null لما لا حال له أو لا تُعرف. */
 @Composable
 private fun Tile(
-    glass: GlassSource, toggle: Toggle, isOn: Boolean, modifier: Modifier, editing: Boolean, hidden: Boolean, visible: Boolean,
-    onHold: () -> Unit, onClick: () -> Unit,
+    glass: GlassSource, label: String, isOn: Boolean?, order: Int, modifier: Modifier, editing: Boolean, hidden: Boolean, visible: Boolean,
+    hold: String?, onHold: () -> Unit, onClick: () -> Unit, draw: DrawScope.(ink: Color, on: Float, beat: Float) -> Unit,
 ) {
     val touches = remember { MutableInteractionSource() }
     val ink = rememberGlassInk(glass)
-    val fill by animateFloatAsState(if (isOn) 1f else 0f, spring(dampingRatio = .7f, stiffness = 320f), label = "fill")
+    val fill by animateFloatAsState(if (isOn == true) 1f else 0f, spring(dampingRatio = .7f, stiffness = 320f), label = "fill")
     val beat = remember { Animatable(1f) }
     LaunchedEffect(isOn, visible) {
         if (!visible) return@LaunchedEffect
-        if (!isOn && beat.value == 1f) delay(toggle.ordinal * 35L)
+        if (isOn != true && beat.value == 1f) delay(order * 35L)
         beat.snapTo(0f)
         beat.animateTo(1f, tween(850, easing = LinearEasing))
     }
@@ -395,22 +440,22 @@ private fun Tile(
                 .clip(CircleShape)
                 .drawBehind { if (fill > .01f) drawCircle(ink.color, size.minDimension / 2 * fill.coerceAtMost(1f)) }
                 .combinedClickable(
-                    touches, indication = null, role = Role.Switch,
-                    onLongClickLabel = if (toggle.hasList && Shell.ready) "افتح قائمته" else "افتح صفحته", onLongClick = onHold.takeIf { !editing && toggle != Toggle.Torch && toggle != Toggle.Shot }, onClick = onClick,
+                    touches, indication = null, role = if (isOn == null) Role.Button else Role.Switch,
+                    onLongClickLabel = hold, onLongClick = onHold.takeIf { !editing && hold != null }, onClick = onClick,
                 )
                 .semantics {
-                    contentDescription = toggle.label
+                    contentDescription = label
                     if (editing) stateDescription = if (hidden) "مخفي" else "ظاهر"
-                    else if (toggle != Toggle.Shot && toggle != Toggle.Hotspot) stateDescription = if (isOn) "يعمل" else "متوقف"
+                    else if (isOn != null) stateDescription = if (isOn) "يعمل" else "متوقف"
                 },
             contentAlignment = Alignment.Center,
         ) {
             Canvas(Modifier.fillMaxSize(.46f)) {
-                val unit = size.width / 24
-                scale(unit, unit, Offset.Zero) { glyph(toggle, lerp(ink.color, if (ink.dark) Color.White else NIGHT, fill.coerceIn(0f, 1f)), fill.coerceIn(0f, 1f), beat.value) }
+                val on = fill.coerceIn(0f, 1f)
+                draw(lerp(ink.color, if (ink.dark) Color.White else NIGHT, on), on, beat.value)
             }
         }
-        Name(glass, toggle.label)
+        Name(glass, label)
     }
 }
 
@@ -455,6 +500,7 @@ private val BLUETOOTH = path("M7,7.5L17,16.5L12,21V3L17,7.5L7,16.5")
 private val PLANE = path("M21,16v-2l-8,-5V3.5C13,2.67 12.33,2 11.5,2S10,2.67 10,3.5V9l-8,5v2l8,-2.5V19l-2,1.5V22l3.5,-1l3.5,1v-1.5L13,19v-5.5L21,16z")
 private val TORCH = path("M7.5,3h9v3.4l-2.2,3.6v10a1,1 0 0 1 -1,1h-2.6a1,1 0 0 1 -1,-1v-10l-2.2,-3.6zM7.5,6.4h9M12,12.4v2")
 private val MOON = path("M19.5,14.2A8,8 0 1 1 9.8,4.5A6.4,6.4 0 0 0 19.5,14.2z")
+private val EYE = path("M2.2,12C4.6,7.6 8,5.4 12,5.4C16,5.4 19.4,7.6 21.8,12C19.4,16.4 16,18.6 12,18.6C8,18.6 4.6,16.4 2.2,12z")
 private val PIN = path("M12,21C12,21 5.4,15 5.4,9.9A6.6,6.6 0 0 1 18.6,9.9C18.6,15 12,21 12,21z")
 private val LINE = Stroke(1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
 private val CENTER = Offset(12f, 12f)
@@ -537,6 +583,17 @@ private fun DrawScope.glyph(toggle: Toggle, ink: Color, on: Float, beat: Float) 
         Toggle.Hotspot -> {
             dot(12f, 12.6f, 2f)
             for (r in floatArrayOf(5.2f, 9.4f)) drawArc(ink, 140f, 260f, false, Offset(12 - r, 12.6f - r), Size(r * 2, r * 2), 1f, LINE)
+        }
+        // العين ترمش مع كل تغيّر، وبؤبؤها يكبر حين ترتاح.
+        Toggle.Eyes -> {
+            scale(1f, 1 - abs(swing(beat, 1)) * .8f, CENTER) { drawPath(EYE, ink, style = LINE) }
+            dot(12f, 12f, lerp(1.8f, 3.2f, on))
+        }
+        // شمس تقصر أشعتها حين يعمل، وفيها سهم ينزل.
+        Toggle.Dim -> {
+            drawCircle(ink, 5f, CENTER, style = LINE)
+            translate(top = abs(swing(beat, 1)) * 1.6f) { line(10f, 11.2f, 12f, 13.2f); line(12f, 13.2f, 14f, 11.2f) }
+            for (i in 0..7) rotate(i * 45f, CENTER) { line(12f, 4.2f, 12f, lerp(1.9f, 3.6f, on)) }
         }
         Toggle.Shot -> {
             for (x in intArrayOf(-1, 1)) for (y in intArrayOf(-1, 1)) {

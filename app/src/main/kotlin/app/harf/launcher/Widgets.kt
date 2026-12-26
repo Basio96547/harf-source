@@ -18,18 +18,22 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.RemoteViews
 import android.widget.StackView
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,7 +50,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onLayoutRectChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -64,6 +72,8 @@ private const val ASK = 1
 private const val SET_UP = 2
 private const val CHANGE = 3
 private const val SETTLE_MS = 250L
+/** ما زاد عليها في القفل يأخذ مكان الإشعارات. */
+private const val LOCK_ROWS = 2
 
 /** أدوات التطبيقات الأخرى في الرئيسية والصفحة الجانبية، بمضيف واحد لا يستمع إلا وهي ظاهرة. */
 class Widgets(private val app: Harf) {
@@ -87,8 +97,13 @@ class Widgets(private val app: Harf) {
     /** ما في الصفحة التي قبل الأولى. */
     var side by mutableStateOf(widgetsOf(prefs.getString("side", null).orEmpty()))
         private set
-    /** قائمة الأدوات مفتوحة للصفحة الجانبية. */
-    var choosing by mutableStateOf(false)
+    /** ما في شاشة القفل. */
+    var lock by mutableStateOf(widgetsOf(prefs.getString("lock", null).orEmpty()).firstOrNull())
+        private set
+    /** قائمة الأدوات مفتوحة، ولمن يذهب ما تختاره. */
+    var choosing by mutableStateOf<((WidgetTile) -> Unit)?>(null)
+    /** الشاشات الظاهرة التي فيها أدوات. الرئيسية وشاشة القفل تتبادلان، وتبدأ إحداهما قبل أن تقف الأخرى. */
+    private val screens = mutableSetOf<Activity>()
 
     private inner class Host : AppWidgetHost(app, HOST) {
         override fun onCreateView(context: Context, id: Int, info: AppWidgetProviderInfo?) = WidgetHostView(context).also { it.sitOn(onLight) }
@@ -113,7 +128,8 @@ class Widgets(private val app: Harf) {
         settle()
     }
 
-    fun start() {
+    fun start(screen: Activity) {
+        screens += screen
         try {
             host.startListening()
         } catch (e: RuntimeException) {
@@ -126,7 +142,8 @@ class Widgets(private val app: Harf) {
 
     fun packagesChanged() { missed = true }
 
-    fun stop() {
+    fun stop(screen: Activity) {
+        if (!screens.remove(screen) || screens.isNotEmpty()) return
         host.stopListening()
         sweep()
     }
@@ -143,7 +160,7 @@ class Widgets(private val app: Harf) {
         val pages = app.vm.pages.ifEmpty { return }
         // ما أُزيل للتو قد يعود، وله من يحذفه بعد مهلته.
         if (app.vm.removed != null) return
-        val used = (pages.flatten().map { it.tile } + side + listOfNotNull(adding?.tile)).mapNotNull { (it as? WidgetTile)?.id }.toSet()
+        val used = (pages.flatten().map { it.tile } + side + listOfNotNull(lock, adding?.tile)).mapNotNull { (it as? WidgetTile)?.id }.toSet()
         for (id in host.appWidgetIds) if (id !in used && info(id) != null) drop(id)
     }
 
@@ -248,6 +265,12 @@ class Widgets(private val app: Harf) {
     fun fillSide(tiles: List<WidgetTile>) {
         side = tiles
         prefs.edit { putString("side", widgetText(tiles)) }
+    }
+
+    fun fillLock(tile: WidgetTile?) {
+        lock?.let { drop(it.id) }
+        lock = tile?.run { copy(down = down.coerceAtMost(LOCK_ROWS)) }
+        prefs.edit { putString("lock", widgetText(listOfNotNull(lock))) }
     }
 
     /** من الرئيسية أو الصفحة الجانبية، ومن النظام بعد أن تمر مهلة التراجع. */
@@ -358,6 +381,24 @@ fun WidgetView(vm: LauncherViewModel, tile: WidgetTile, modifier: Modifier) {
             { context -> widgets.view(context, tile.id, info, light).also { shown[0] = it } },
             spot.scrollsInside { shown[0] },
         ) { it.sitOn(light) }
+    }
+}
+
+/** أداة شاشة القفل، تُرى ولا تُستعمل قبل فتحه: لمستها تفتحه ثم تفتح تطبيقها. */
+@Composable
+fun LockWidget(vm: LauncherViewModel, act: (then: () -> Unit) -> Unit, modifier: Modifier) {
+    val widgets = vm.widgets
+    val tile = widgets.lock ?: return
+    // غاب تطبيقها، فمكانها للإشعارات.
+    val info = remember(tile.id, widgets.version) { widgets.info(tile.id) } ?: return
+    val view = LocalView.current
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    Box(modifier.fillMaxWidth((tile.across / widgets.cells.columns.toFloat()).coerceAtMost(1f)).height((tile.down * widgets.cells.height).dp).onGloballyPositioned { bounds = it.boundsInWindow() }) {
+        // شاشة القفل تُهدم مع كل فتح، والأداة تبقى بعدها، فلا تُبنى بها.
+        CompositionLocalProvider(LocalContext provides view.context.applicationContext) { WidgetView(vm, tile, Modifier.matchParentSize()) }
+        Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "افتح تطبيقها") {
+            act { vm.apps?.find { it.component.packageName == info.provider.packageName && it.user == info.profile }?.let { vm.launch(it, view, bounds) } }
+        })
     }
 }
 

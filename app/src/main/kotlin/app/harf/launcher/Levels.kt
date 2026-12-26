@@ -201,7 +201,7 @@ fun rememberVolume(): Volume {
 
 /** قائمة النظام للسماعات والأجهزة، فوق شاشتنا. */
 private fun Context.chooseOutput() {
-    if (!MediaRouter2.getInstance(this).showSystemOutputSwitcher()) tryStart(Intent(Settings.Panel.ACTION_VOLUME), "لا توجد هذه الصفحة على جهازك")
+    if (!MediaRouter2.getInstance(this).showSystemOutputSwitcher()) tryStart(Intent(Settings.Panel.ACTION_VOLUME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "لا توجد هذه الصفحة على جهازك")
 }
 
 /** السطوع والصوت كلمتين تمتد كشيدة كل منهما بقدره. يظهر منهما ما كشفه [split]. والصوت يُقرأ حين تصير [visible]، فربما تغيّر منذ بنائها. */

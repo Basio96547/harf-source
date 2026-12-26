@@ -92,6 +92,11 @@ class LockActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (vm.widgets.lock != null) vm.widgets.start(this)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -136,6 +141,7 @@ class LockActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        vm.widgets.stop(this)
         // أُطفئت وصفحة الرمز مفتوحة: تعود شاشة القفل كما كانت.
         if (!getSystemService(PowerManager::class.java).isInteractive) return run { phase = LockPhase.Locked }
         app.lockUp = false

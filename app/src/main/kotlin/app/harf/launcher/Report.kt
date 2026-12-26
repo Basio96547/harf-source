@@ -23,6 +23,7 @@ enum class Check(val label: String, val detail: String) {
     Finger("البصمة", "تفتح من شاشة قفل حرف"),
     Power("زر التشغيل", "يخفت الشاشة ولا يطفئها، ويعيدها بلا سواد"),
     Down("السحب من أعلى", "داخل تطبيق: تنزل لوحة حرف لا لوحة سامسونج"),
+    Volume("لوحة الصوت", "داخل تطبيق: زر الصوت يُظهر لوحة حرف لا لوحة سامسونج"),
     Up("السحب من أسفل", "الرئيسية وآخر التطبيقات من حرف لا من سامسونج"),
     Wifi("شبكة بكلمة مرور", "اتصال جديد من قائمة الواي فاي في اللوحة"),
     Bluetooth("البلوتوث", "وصل جهاز وفصله من اللوحة"),
@@ -177,10 +178,19 @@ suspend fun Context.readFacts(vm: LauncherViewModel): List<Section> {
             "لمسات أخذها النظام من حافة حرف السفلية: ${Takeover.lost}",
             "لون الشريط العلوي داخل التطبيقات: ${if (Takeover.seesLight) "يُقاس" else "لم يُقَس بعد"}",
             "شبكة الجوال: ${harf.status.generation?.label ?: "لا تُعرف"}، و«4G أولًا» ${if (vm.options.fourthFirst) "مشغّل" else "مطفأ"}: مرات البحث ${harf.fourthFirst.tries}، ووجدها في ${harf.fourthFirst.finds}",
+            tilesLine(Shell.tiles()),
             "زر التشغيل: ${if (harf.powerButton.on) "يخفت بلا إطفاء" else "كما في سامسونج"}، وقيمته ${Shell.powerButton() ?: "غير معروفة"}",
         )
         listOf(Section("الجوال", phone), Section("مكان سامسونج", place), Section("الحركة في نسخة $version", frameLines(Frames.now(this@readFacts))))
     }
+}
+
+/** أزرار لوحة الجوال بعددها، ومفاتيح النظام التي لا يعرفها حرف بأسمائها عند سامسونج. ولا اسم تطبيق. */
+fun tilesLine(rows: List<String>?): String {
+    if (rows.isNullOrEmpty()) return "أزرار لوحة الجوال: لم تُقرأ"
+    val (apps, own) = rows.partition { it.startsWith("custom(") }
+    val strange = own.map { it.substringBeforeLast(' ') }.filter { toggleOf(it) == null }
+    return "أزرار لوحة الجوال: ${rows.size}، منها ${apps.size} لتطبيقات، وعُرف حال ${rows.count { !it.endsWith(" -1") }}" + if (strange.isEmpty()) "" else "، ولا يعرف حرف منها ${strange.joinToString("، ")}"
 }
 
 private val Link.says get() = when (this) {

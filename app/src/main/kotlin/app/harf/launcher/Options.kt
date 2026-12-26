@@ -49,8 +49,10 @@ class Options(context: Context) {
     var doubleTap by saved(Gesture.None, { d -> gesture("doubleTap", d) }) { putString("doubleTap", it.name) }
     var sidePage by saved(true, { getBoolean("sidePage", it) }) { putBoolean("sidePage", it) }
     var drawerSort by saved(DrawerSort.Name, { d -> DrawerSort.entries.find { it.name == getString("drawerSort", null) } ?: d }) { putString("drawerSort", it.name) }
-    /** أزرار اللوحة الظاهرة بترتيبها: أسماء [Toggle]، ومفاتيح تطبيقات أضفتها. */
+    /** أزرار اللوحة الظاهرة بترتيبها: أسماء [Toggle]، ومفاتيح تطبيقات أضفتها، وأزرار تطبيقات من لوحة الجوال ([PhoneTiles]). */
     var toggles by saved(Toggle.FIRST, { d -> getString("toggles", null)?.split(',')?.filter(String::isNotEmpty) ?: d }) { putString("toggles", it.joinToString(",")) }
+    /** أُخذ ما في لوحة الجوال من أزرار مرة، فما تخفيه منها بعدها لا يعود. */
+    var tookTiles by saved(false, { getBoolean("tookTiles", it) }) { putBoolean("tookTiles", it) }
 
     /** خط اللوحة نازل: تظهر المفاتيح كلها والسطوع والصوت. ومرفوعًا يبقى صف واحد، والمكان للإشعارات ([Split]). */
     var panelFull by saved(true, { getBoolean("panelFull", it) }) { putBoolean("panelFull", it) }
@@ -76,6 +78,8 @@ class Options(context: Context) {
 
     /** شريطنا العلوي بدل شريط الجوال داخل التطبيقات. */
     var barOverApps by saved(true, { getBoolean("barOverApps", it) }) { putBoolean("barOverApps", it) }
+    /** [VolumeOver]، ويحتاج Shizuku. */
+    var volumeOverApps by saved(true, { getBoolean("volumeOverApps", it) }) { putBoolean("volumeOverApps", it) }
     /** [FourthFirst]، ويحتاج Shizuku. */
     var fourthFirst by saved(true, { getBoolean("fourthFirst", it) }) { putBoolean("fourthFirst", it) }
     /** كم تنزل الجزيرة والشريط العلوي عن الموضع الذي يعلنه الجوال للكاميرا، بوحدة dp. */

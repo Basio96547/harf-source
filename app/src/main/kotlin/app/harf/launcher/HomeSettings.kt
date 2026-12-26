@@ -482,6 +482,9 @@ private fun LockItems(vm: LauncherViewModel, glass: GlassSource, ink: GlassInk) 
     Tap("أيقونة القفل", ink, vm.lockKind?.label ?: "تلقائية", action = vm::nextLockKind)
     SettingSwitch("الخفوت عند الإطفاء", ink, vm.staysDim) { vm.toggleStaysDim() }
     PowerSwitch(vm, ink)
+    val widgets = vm.widgets
+    if (widgets.lock == null) Tap("أداة في شاشة القفل", ink, "أضِفها", "يراها من يمسك جوالك وهو مقفل") { widgets.choosing = widgets::fillLock }
+    else Tap("أداة في شاشة القفل", ink, "أزِلها") { widgets.fillLock(null) }
     ink.Provide { CornerSettings(vm, glass, Modifier.padding(vertical = 10.dp)) }
 }
 
@@ -516,6 +519,7 @@ private fun OverItems(vm: LauncherViewModel, ink: GlassInk) {
     if (Shell.ready) SettingSwitch(if (samsung) "امنع واجهة سامسونج" else "امنع واجهة الجوال", ink, Shell.stopsShade, "لوحتها من الأعلى وآخر تطبيقاتها من الأسفل") { vm.viewModelScope.launch { Shell.toggleStopsShade(context) } }
     if (Shell.ready && Shell.stopsShade) Tap(if (samsung) "افتح لوحة سامسونج مرة" else "افتح لوحة الجوال مرة", ink, action = Shell::openShade)
     if (Shell.ready && Shell.stopsShade) SettingSwitch("شريط حرف داخل التطبيقات", ink, options.barOverApps, "الوقت والبطارية والإشعارات في الأعلى") { options.barOverApps = it }
+    if (Shell.ready && Shell.stopsShade) SettingSwitch("لوحة صوت حرف داخل التطبيقات", ink, options.volumeOverApps, "لصوت الوسائط، والرنين والمكالمات للجوال") { options.volumeOverApps = it }
     SettingSwitch("لوحة الحافة", ink, options.edgePanel, "اسحب مقبضها من جانب الشاشة") { options.edgePanel = it }
     SettingSwitch("زر «أغلق الكل»", ink, options.closeAll, "إعادة فتح التطبيقات تتعب المعالج أكثر من إبقائها") { options.closeAll = it }
 }

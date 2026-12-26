@@ -34,6 +34,11 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- بلا هذا لا يرى حرف شاشة رئيسية غيره، فيظن أن زر الرئيسية له وأندرويد يسأل أيهما يفتح. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.DIAL" />
         </intent>
@@ -46,6 +51,10 @@
         </intent>
         <intent>
             <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <!-- أزرار التطبيقات في لوحة الجوال: أسماؤها ورسومها. -->
+        <intent>
+            <action android:name="android.service.quicksettings.action.QS_TILE" />
         </intent>
     </queries>
 
