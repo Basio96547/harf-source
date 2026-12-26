@@ -52,6 +52,9 @@ class Options(context: Context) {
     /** أزرار اللوحة الظاهرة بترتيبها: أسماء [Toggle]، ومفاتيح تطبيقات أضفتها. */
     var toggles by saved(Toggle.FIRST, { d -> getString("toggles", null)?.split(',')?.filter(String::isNotEmpty) ?: d }) { putString("toggles", it.joinToString(",")) }
 
+    /** خط اللوحة نازل: تظهر المفاتيح كلها والسطوع والصوت. ومرفوعًا يبقى صف واحد، والمكان للإشعارات ([Split]). */
+    var panelFull by saved(true, { getBoolean("panelFull", it) }) { putBoolean("panelFull", it) }
+
     // ---- آخر التطبيقات، وما فوق التطبيقات، وشاشة القفل
 
     /** زر «أغلق الكل» في [Switcher]. مطفأ: إعادة فتح التطبيقات تتعب المعالج أكثر من إبقائها. */

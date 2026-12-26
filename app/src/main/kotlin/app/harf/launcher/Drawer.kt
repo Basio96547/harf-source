@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -58,6 +59,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -248,11 +250,34 @@ fun Drawer(vm: LauncherViewModel, glass: GlassSource, panel: PanelState) {
                     .glass(under, FIELD / 2, ink, READ, calm = .3f)
                     .padding(horizontal = 14.dp, vertical = 4.dp),
                 Alignment.Center,
-            ) { Letters(remember(sections) { sections.map { it.first } }, ink, picked = spelling::letter, bubble = under, onPick = ::spell) }
+            ) {
+                var at by remember { mutableFloatStateOf(0f) }
+                Column {
+                    Letters(remember(sections) { sections.map { it.first } }, ink, picked = spelling::letter, bubble = under, onAt = { at = it }, onPick = ::spell)
+                    LettersLine(ink, panel, spelling.letter != null) { at }
+                }
+            }
         }
         folder?.let { OpenedFolder(vm, under, it, icon, { entry, from -> openMenu(entry, from, inFolder = true) }) { folder = null } }
         GlassMenu(under, menu) { menu = null }
     }
+}
+
+/** سطر تحت الحروف، يُكتب من اليمين مع صعود الدرج. ومع حرف مختار يخفت كالحروف إلا ما تحته، ووسطه [at]. */
+@Composable
+private fun LettersLine(ink: GlassInk, panel: PanelState, picked: Boolean, at: () -> Float) {
+    val lit = animateFloatAsState(if (picked) 1f else 0f, spring(stiffness = 420f), label = "lit")
+    val slide = animateFloatAsState(at(), spring(dampingRatio = .8f, stiffness = 700f), label = "slide")
+    Spacer(
+        Modifier.fillMaxWidth().height(10.dp).drawBehind {
+            val thick = 4.dp.toPx()
+            val top = (size.height - thick) / 2
+            val half = 11.dp.toPx() * lit.value / size.width
+            val middle = 1 - slide.value / size.width
+            val line = Line(Offset(size.width, top), Offset(0f, top), thick).cut(0f, smooth((panel.open - .5f) / .45f))
+            write(line, ink.color.copy(alpha = 1 - .6f * lit.value), ink.color, middle - half, middle + half)
+        },
+    )
 }
 
 /** ما ليس من أي حرف. */

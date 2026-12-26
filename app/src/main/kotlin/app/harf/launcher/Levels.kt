@@ -26,6 +26,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -47,12 +49,14 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -61,7 +65,6 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -201,105 +204,171 @@ private fun Context.chooseOutput() {
     if (!MediaRouter2.getInstance(this).showSystemOutputSwitcher()) tryStart(Intent(Settings.Panel.ACTION_VOLUME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "لا توجد هذه الصفحة على جهازك")
 }
 
-/** السطوع والصوت، نصف العرض لكل منهما حتى تبقى الإشعارات ظاهرة تحتهما. الصوت يُقرأ حين تصير [visible]، فربما تغيّر منذ بنائها. */
+/** السطوع والصوت كلمتين تمتد كشيدة كل منهما بقدره. يظهر منهما ما كشفه [split]. والصوت يُقرأ حين تصير [visible]، فربما تغيّر منذ بنائها. */
 @Composable
-fun Levels(glass: GlassSource, visible: Boolean, modifier: Modifier) = Row(modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+fun Levels(glass: GlassSource, split: Split, visible: Boolean, modifier: Modifier) {
     val light = rememberBrightness()
     val volume = rememberVolume()
     LaunchedEffect(visible) { volume.read() }
-    Lever(
-        glass, "السطوع", light.part, Modifier.weight(1f).height(LEVER),
-        onStart = { light.allowed.also { if (!it) light.ask() } },
-        onDrag = { light.part = it; light.wanted.value = it },
-        icon = if (light.auto) R.drawable.ic_sun_auto else R.drawable.ic_sun,
-        button = "السطوع التلقائي", state = if (light.auto) "يعمل" else "متوقف",
-    ) { if (light.allowed) light.toggleAuto() else light.ask() }
-    VolumeLever(glass, volume, Modifier.weight(1f).height(LEVER))
+    val context = LocalContext.current
+    val view = LocalView.current
+    Layout(
+        content = {
+            LevelWord(
+                glass, "السـ" to "ـطوع", "السطوع", light.part,
+                onStart = { light.allowed.also { if (!it) light.ask() } },
+                onDrag = { light.part = it; light.wanted.value = it },
+            ) {
+                HeadButton(glass, "السطوع التلقائي", if (light.auto) R.drawable.ic_sun_auto else R.drawable.ic_sun, light.auto, state = if (light.auto) "يعمل" else "متوقف") {
+                    if (light.allowed) light.toggleAuto() else light.ask()
+                }
+            }
+            LevelWord(
+                glass, "الصـ" to "ـوت", "صوت الوسائط", volume.part,
+                onDrag = { if (volume.set(it)) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) },
+                onDone = volume::settle,
+            ) {
+                HeadButton(glass, "مكان الصوت", volume.icon, volume.device != null, state = volume.device ?: "الجوال") { context.chooseOutput() }
+            }
+        },
+        modifier.fillMaxWidth(),
+    ) { words, limits ->
+        val placed = words.map { it.measure(limits) }
+        val shown = split.ofLevels(placed.sumOf { it.height })
+        layout(limits.maxWidth, shown) {
+            var top = 0
+            for (word in placed) {
+                val at = top
+                if (at < shown) word.placeWithLayer(0, at) { uncovered(at, word.height, shown) }
+                top += word.height
+            }
+        }
+    }
+}
+
+private val Volume.icon get() = if (device == null) R.drawable.ic_speaker else R.drawable.ic_headphones
+
+private val WORD = 38.dp
+/** ما بين الكلمة والزر حين تبلغ آخرها، وما بين نصفها الأيسر وما بقي من الطريق. */
+private val APART = 10.dp
+private const val AHEAD = .3f
+
+/**
+ * كلمة تمتد كشيدتها بقدر [value]: نصفها الأيسر ينزلق مع الإصبع على ميل الخط، وما بقي أمامه خط خافت.
+ * يتحرك من مكانه لا من مكان الإصبع، فلا يقفز السطوع أو الصوت مع اللمسة. و[onStart] ترجع false فلا يتحرك.
+ */
+@Composable
+private fun LevelWord(
+    glass: GlassSource, halves: Pair<String, String>, label: String, value: Float,
+    onStart: () -> Boolean = { true }, onDrag: (Float) -> Unit, onDone: () -> Unit = {}, button: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val word = remember(halves, density) { Stretch(halves.first, halves.second, context.resources.getFont(R.font.rakkas), with(density) { WORD.toPx() }) }
+    val ink = rememberGlassInk(glass)
+    val level = rememberLevel(value)
+    var room by remember { mutableFloatStateOf(1f) }
+    Row(
+        Modifier.fillMaxWidth().height(LEVER)
+            // لمسة بلا سحب تقف هنا، وإلا وصلت إلى ما خلف البطاقات فأغلقت اللوحة.
+            .pointerInput(Unit) { detectTapGestures {} }
+            // الكلمة عربية، فتمتد إلى اليسار أيًا كان اتجاه الجوال.
+            .draggable(
+                rememberDraggableState { level.move(-it / room, onDrag) }, Orientation.Horizontal,
+                onDragStarted = { level.held = onStart() },
+                onDragStopped = { if (level.held) onDone(); level.held = false },
+            )
+            .levelSemantics(label, level, onStart, onDrag, onDone),
+        Arrangement.spacedBy(APART), Alignment.CenterVertically,
+    ) {
+        Spacer(Modifier.weight(1f).fillMaxHeight().inked(ink).drawBehind {
+            room = (size.width - word.rightWide - word.leftWide).coerceAtLeast(1f)
+            val length = room * level.at.coerceIn(0f, 1f)
+            val from = size.width - word.rightWide
+            // الخط في وسط طريقه يمر بوسط السطر.
+            val y = size.height * .62f + word.rise(length - room / 2)
+            val x = from - length
+            val right = word.rightAt(x, y, length)
+            translate(right.x, right.y) { drawPath(word.right.asComposePath(), ink.color) }
+            translate(x, y) { drawPath(word.left.asComposePath(), ink.color) }
+            val line = word.line(x, y, length)
+            drawPath(line.path(), glass.accentAt(ink.bounds))
+            val ahead = x - word.leftWide - APART.toPx()
+            val end = from - room - word.leftWide
+            if (ahead > end) {
+                fun top(at: Float) = y + word.rise(x - at) + word.thick / 3
+                drawPath(Line(Offset(ahead, top(ahead)), Offset(end, top(end)), word.thick / 3).path(), ink.color, AHEAD)
+            }
+        })
+        button()
+    }
+}
+
+/** ما يعرضه المقبض: يتبع الإصبع، وما يغيّره النظام أو زر الصوت يصل إليه بحركة. والإصبع أولى منه. */
+private class Level(start: Float) {
+    var at by mutableFloatStateOf(start)
+    var held by mutableStateOf(false)
+
+    fun move(by: Float, onDrag: (Float) -> Unit) {
+        if (!held) return
+        at = (at + by).coerceIn(0f, 1f)
+        onDrag(at)
+    }
 }
 
 @Composable
-fun VolumeLever(glass: GlassSource, volume: Volume, modifier: Modifier, vertical: Boolean = false, onHold: (Boolean) -> Unit = {}) {
-    val view = LocalView.current
-    Lever(
-        glass, "صوت الوسائط", volume.part, modifier, vertical,
-        onStart = { onHold(true); true },
-        onDrag = { if (volume.set(it)) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) },
-        onDone = { volume.settle(); onHold(false) },
-        icon = if (volume.device == null) R.drawable.ic_speaker else R.drawable.ic_headphones,
-        button = "مكان الصوت", state = volume.device ?: "الجوال",
-    ) { view.context.chooseOutput() }
+private fun rememberLevel(value: Float): Level {
+    val level = remember { Level(value) }
+    LaunchedEffect(value, level.held) { if (!level.held) animate(level.at, value, animationSpec = spring(dampingRatio = .85f, stiffness = 500f)) { now, _ -> level.at = now } }
+    return level
+}
+
+private fun Modifier.levelSemantics(label: String, level: Level, onStart: () -> Boolean, onDrag: (Float) -> Unit, onDone: () -> Unit) = semantics {
+    contentDescription = label
+    progressBarRangeInfo = ProgressBarRangeInfo(level.at, 0f..1f)
+    setProgress { to -> if (onStart()) { onDrag(to.coerceIn(0f, 1f)); onDone() }; true }
 }
 
 val LEVER = 54.dp
 
-/**
- * مقبض زجاجي يملؤه الحبر. يبدأ من مكانه لا من مكان الإصبع، فلا يقفز السطوع أو الصوت مع اللمسة.
- * [onStart] ترجع false فلا يتحرك. و[button] زر في أوله، و[state] حاله.
- */
+/** مقبض الصوت العمودي بجانب أزراره، يملؤه الحبر. يطفو فوق الأيقونات فزجاجه كثيف كالإشعار الواصل. */
 @Composable
-private fun Lever(
-    glass: GlassSource,
-    label: String,
-    value: Float,
-    modifier: Modifier,
-    vertical: Boolean = false,
-    onStart: () -> Boolean,
-    onDrag: (Float) -> Unit,
-    onDone: () -> Unit = {},
-    icon: Int,
-    button: String,
-    state: String,
-    onButton: () -> Unit,
-) {
+fun VolumeLever(glass: GlassSource, volume: Volume, modifier: Modifier, onHold: (Boolean) -> Unit) {
+    val view = LocalView.current
     val ink = rememberGlassInk(glass)
-    var at by remember { mutableFloatStateOf(value) }
-    var held by remember { mutableStateOf(false) }
+    val level = rememberLevel(volume.part)
     var length by remember { mutableIntStateOf(1) }
-    // ما يغيّره النظام أو زر الصوت يصل إلى المقبض بحركة، والإصبع أولى منه.
-    LaunchedEffect(value, held) { if (!held) animate(at, value, animationSpec = spring(dampingRatio = .85f, stiffness = 500f)) { now, _ -> at = now } }
-    val forward = if (vertical || LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
-    val thick = animateFloatAsState(if (held) 1f else 0f, spring(dampingRatio = .65f, stiffness = 480f), label = "held")
-
+    val thick = animateFloatAsState(if (level.held) 1f else 0f, spring(dampingRatio = .65f, stiffness = 480f), label = "held")
+    val onDrag = { to: Float -> if (volume.set(to)) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); Unit }
+    fun done() { volume.settle(); onHold(false) }
     Box(
         modifier
-            .onSizeChanged { length = if (vertical) it.height else it.width }
-            // العمودي يطفو فوق الأيقونات، فيحتاج زجاجًا أكثف كالإشعار الواصل.
-            .glass(glass, LEVER / 2, ink, blur = if (vertical) 26.dp else 2.dp, calm = if (vertical) .55f else 0f)
+            .onSizeChanged { length = it.height }
+            .glass(glass, LEVER / 2, ink, blur = 26.dp, calm = .55f)
             .clip(CircleShape)
             .drawBehind {
-                val filled = (if (vertical) size.height else size.width) * at.coerceIn(0f, 1f)
-                val alpha = .9f + .1f * thick.value
-                when {
-                    vertical -> drawRect(ink.color, Offset(0f, size.height - filled), Size(size.width, filled), alpha)
-                    layoutDirection == LayoutDirection.Rtl -> drawRect(ink.color, Offset(size.width - filled, 0f), Size(filled, size.height), alpha)
-                    else -> drawRect(ink.color, Offset.Zero, Size(filled, size.height), alpha)
-                }
+                val filled = size.height * level.at.coerceIn(0f, 1f)
+                drawRect(ink.color, Offset(0f, size.height - filled), Size(size.width, filled), .9f + .1f * thick.value)
             }
-            // لمسة بلا سحب تقف هنا، وإلا وصلت إلى ما خلف البطاقات فأغلقت اللوحة.
             .pointerInput(Unit) { detectTapGestures {} }
             .draggable(
-                rememberDraggableState { if (held) { at = (at + forward * it / length).coerceIn(0f, 1f); onDrag(at) } },
-                if (vertical) Orientation.Vertical else Orientation.Horizontal,
-                onDragStarted = { held = onStart() },
-                onDragStopped = { if (held) onDone(); held = false },
+                rememberDraggableState { level.move(-it / length, onDrag) }, Orientation.Vertical,
+                onDragStarted = { onHold(true); level.held = true },
+                onDragStopped = { done(); level.held = false },
             )
-            .semantics {
-                contentDescription = label
-                progressBarRangeInfo = ProgressBarRangeInfo(at, 0f..1f)
-                setProgress { to -> if (onStart()) { onDrag(to.coerceIn(0f, 1f)); onDone() }; true }
-            },
-        contentAlignment = if (vertical) Alignment.BottomCenter else Alignment.CenterStart,
+            .levelSemantics("صوت الوسائط", level, { onHold(true); true }, onDrag, ::done),
+        contentAlignment = Alignment.BottomCenter,
     ) {
         val touches = remember { MutableInteractionSource() }
         Box(
             Modifier.jelly(touches, depth = .14f).size(LEVER).clip(CircleShape)
-                .clickable(touches, indication = null, onClick = onButton)
-                .semantics { contentDescription = button; stateDescription = state },
+                .clickable(touches, indication = null) { view.context.chooseOutput() }
+                .semantics { contentDescription = "مكان الصوت"; stateDescription = volume.device ?: "الجوال" },
             contentAlignment = Alignment.Center,
         ) {
             val middle = with(LocalDensity.current) { LEVER.toPx() / 2 }
             // الحبر يصل إلى الرسمة فينقلب لونها.
-            Icon(painterResource(icon), { lerp(ink.color, if (ink.dark) Color.White else NIGHT, (at * length / middle - .6f).coerceIn(0f, 1f)) }, contentDescription = null, Modifier.size(24.dp))
+            Icon(painterResource(volume.icon), { lerp(ink.color, if (ink.dark) Color.White else NIGHT, (level.at * length / middle - .6f).coerceIn(0f, 1f)) }, contentDescription = null, Modifier.size(24.dp))
         }
     }
 }

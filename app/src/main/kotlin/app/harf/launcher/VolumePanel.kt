@@ -176,7 +176,7 @@ fun VolumePanel(glass: GlassSource, modifier: Modifier, presses: Presses = Volum
     ) {
         val context = LocalContext.current
         Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
-            VolumeLever(glass, rememberVolume(), Modifier.width(LEVER).height(200.dp), vertical = true) {
+            VolumeLever(glass, rememberVolume(), Modifier.width(LEVER).height(200.dp)) {
                 held = it
                 if (!it) presses.at = SystemClock.uptimeMillis()
             }
