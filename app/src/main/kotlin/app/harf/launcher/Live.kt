@@ -33,8 +33,6 @@ object Live {
 
     // التسجيل يسبق الموسيقى لأن نسيانه أسوأ.
     val now: Any? get() = power ?: recording ?: media ?: timer
-    /** حيث الأغنية على الرف ([Shelf]) لا في الجزيرة. */
-    val besidesSong: Any? get() = power ?: recording ?: timer
 }
 
 class Playing(private val controller: MediaController, private val state: PlaybackState, val art: ImageBitmap?) {

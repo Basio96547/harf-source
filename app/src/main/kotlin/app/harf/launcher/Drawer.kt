@@ -99,7 +99,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
@@ -149,7 +148,7 @@ private class Spelling {
 /** درج كل التطبيقات، يصعد من أسفل الشاشة مع الإصبع. وحروفه في أسفله تقود إلى أي تطبيق بلا كتابة. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Drawer(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, stops: Stops) {
+fun Drawer(vm: LauncherViewModel, glass: GlassSource, panel: PanelState) {
     val density = LocalDensity.current
     val focus = LocalFocusManager.current
     val grid = rememberLazyGridState()
@@ -239,26 +238,17 @@ fun Drawer(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, stops: 
         }
         if (sections.size > 1) {
             val ink = rememberGlassInk(under)
-            val buttons = WindowInsets.tappableElementIgnoringVisibility.getBottom(density)
-            DisposableEffect(stops) { onDispose { stops.letters = null } }
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .onSizeChanged { bar = it.height }
-                    // قبل أن يصعد: مكان سطره حين يستقر.
-                    .onGloballyPositioned {
-                        val (left, top) = it.positionInRoot()
-                        val side = with(density) { (SIDE + LETTERS_SIDE).toPx() }
-                        val bottom = top + it.size.height - buttons - with(density) { (DOCK_BOTTOM + LETTERS_ABOVE).toPx() }
-                        stops.letters = Stop(density.underline(left + side, left + it.size.width - side, bottom), Lit(.5f, .5f)) { ink.color }
-                    }
                     .windowInsetsPadding(WindowInsets.tappableElementIgnoringVisibility.only(WindowInsetsSides.Bottom))
                     .rise()
                     .padding(start = SIDE, end = SIDE, bottom = DOCK_BOTTOM)
                     .fillMaxWidth()
                     .heightIn(min = FIELD)
                     .glass(under, FIELD / 2, ink, READ, calm = .3f)
-                    .padding(horizontal = LETTERS_SIDE, vertical = LETTERS_ABOVE),
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
                 Alignment.Center,
             ) {
                 var at by remember { mutableFloatStateOf(0f) }
@@ -273,25 +263,19 @@ fun Drawer(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, stops: 
     }
 }
 
-/** ما يأخذه السطر تحت الحروف، وما بين الحروف وحافة سطحها. */
-private val UNDERLINE = 10.dp
-private val LETTERS_SIDE = 14.dp
-private val LETTERS_ABOVE = 4.dp
-
-private fun Density.underline(left: Float, right: Float, bottom: Float) =
-    4.dp.toPx().let { thick -> (bottom - (UNDERLINE.toPx() + thick) / 2).let { Line(Offset(right, it), Offset(left, it), thick) } }
-
-/** سطر تحت الحروف: هو الرف نفسه وقد صعد قليلًا. ومع حرف مختار يخفت كالحروف إلا ما تحته، ووسطه [at]. */
+/** سطر تحت الحروف، يُكتب من اليمين مع صعود الدرج. ومع حرف مختار يخفت كالحروف إلا ما تحته، ووسطه [at]. */
 @Composable
 private fun LettersLine(ink: GlassInk, panel: PanelState, picked: Boolean, at: () -> Float) {
     val lit = animateFloatAsState(if (picked) 1f else 0f, spring(stiffness = 420f), label = "lit")
     val slide = animateFloatAsState(at(), spring(dampingRatio = .8f, stiffness = 700f), label = "slide")
     Spacer(
-        Modifier.fillMaxWidth().height(UNDERLINE).drawBehind {
-            if (panel.open < 1f) return@drawBehind
+        Modifier.fillMaxWidth().height(10.dp).drawBehind {
+            val thick = 4.dp.toPx()
+            val top = (size.height - thick) / 2
             val half = 11.dp.toPx() * lit.value / size.width
             val middle = 1 - slide.value / size.width
-            write(Pen(underline(0f, size.width, size.height), ink.color.copy(alpha = 1 - .6f * lit.value), ink.color, Lit(middle - half, middle + half)))
+            val line = Line(Offset(size.width, top), Offset(0f, top), thick).cut(0f, smooth((panel.open - .5f) / .45f))
+            write(line, ink.color.copy(alpha = 1 - .6f * lit.value), ink.color, middle - half, middle + half)
         },
     )
 }

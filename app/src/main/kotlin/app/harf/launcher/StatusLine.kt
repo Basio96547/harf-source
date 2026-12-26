@@ -267,15 +267,14 @@ val LocalBarIsOurs = staticCompositionLocalOf { false }
  * شريط علوي مرتب في جهتين: يمينًا أيقونات التطبيقات التي أرسلت إشعارات، الأحدث أولًا،
  * ويسارًا الوقت في الزاوية وبجانبه البطارية ثم الشبكة والبيانات وVPN، كلها على قاعدة واحدة.
  * [time] null على شاشة القفل، فساعتها الكبيرة تكفي. و[enters] يزيد مع كل فتح للقفل، فيدخل الوقت إلى مكانه.
- * و[song] هل تعرض الجزيرة الأغنية هنا، فيُفسح لها.
  */
 @Composable
-fun StatusLine(vm: LauncherViewModel, notes: List<Note>, time: Date?, ink: () -> Color, modifier: Modifier = Modifier, enters: Int = 0, song: Boolean = true) =
-    FixedHeight { StatusMarks(vm, notes, time, ink, modifier, enters, song) }
+fun StatusLine(vm: LauncherViewModel, notes: List<Note>, time: Date?, ink: () -> Color, modifier: Modifier = Modifier, enters: Int = 0) =
+    FixedHeight { StatusMarks(vm, notes, time, ink, modifier, enters) }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StatusMarks(vm: LauncherViewModel, notes: List<Note>, time: Date?, ink: () -> Color, modifier: Modifier, enters: Int, song: Boolean) {
+private fun StatusMarks(vm: LauncherViewModel, notes: List<Note>, time: Date?, ink: () -> Color, modifier: Modifier, enters: Int) {
     val context = LocalContext.current
     val status = remember { (context.applicationContext as Harf).status }
     LifecycleStartEffect(status) {
@@ -299,7 +298,7 @@ private fun StatusMarks(vm: LauncherViewModel, notes: List<Note>, time: Date?, i
     fun beside(taken: Int) = with(density) { maxOf(16.dp, taken.toDp() + 6.dp) }
     val left = if (centered || hole.centerX() > wide / 2) 16.dp else beside(hole.right)
     val right = if (centered || hole.centerX() < wide / 2) 16.dp else beside(wide - hole.left)
-    val taken = islandRoom(with(density) { if (centered) (hole?.width() ?: 0).toDp() else 0.dp }, song)
+    val taken = islandRoom(with(density) { if (centered) (hole?.width() ?: 0).toDp() else 0.dp })
     val half = { (with(density) { wide.toDp() } - taken.value) / 2 }
     // على خط الكاميرا نفسه، ومعها الجزيرة.
     val drop = with(density) { (if (centered && hole != null) hole.lens() - room.toPx() / 2 else 0f) + vm.options.islandDrop.dp.toPx() }

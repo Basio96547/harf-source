@@ -19,7 +19,6 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -39,6 +38,8 @@ import androidx.compose.foundation.layout.tappableElementIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
@@ -165,13 +166,6 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
     val showPanel by remember { derivedStateOf { panel.open > 0f } }
     val showDrawer by remember { derivedStateOf { drawer.open > 0f } }
     val showEdit by remember { derivedStateOf { desk.editing || desk.edit.value > 0f } }
-    val tune = remember { Tune() }
-    val stops = remember(desk) { Stops(desk) }
-    // الأغنية على الرف ما دام ظاهرًا، وفي بطاقتها واللوحة نازلة، وفيما سواهما تعود إلى الجزيرة.
-    val shelved by remember(desk) { derivedStateOf { !showDrawer && !showEdit && desk.folder == null && desk.page >= 0 } }
-    var player by remember { mutableStateOf(false) }
-    val shelfSeen by remember(desk) { derivedStateOf { shelved && panel.open < 1f } }
-    FollowTune(tune, shelfSeen)
     // الإشعار الواصل يطفو فوق الأيقونات، فينكسر خلفه كل ما في الشاشة لا الخلفية وحدها.
     val scene = rememberGlassSource(backdrop, tilt) { listOf(entrance.left, away.clock.value, panel.open, drawer.open, pager.currentPageOffsetFraction, fresh.value, desk.edit.value, desk.folder?.open?.value) }
     LaunchedEffect(vm.entrance, vm.homePresses) {
@@ -266,7 +260,7 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
                         if (shizukuStopped) GlassButton(glass, "توقف Shizuku وعادت ${if (samsung) "واجهة سامسونج" else "واجهة الجوال"}") { Shell.arm(view.context, false); vm.detours++; view.context.openShizuku() }
                         else if (offersSetup) GlassButton(glass, "شغّل $takeoverName") { setup = true }
                         else if (hasPrompt) GlassButton(glass, "اجعله شاشتك الرئيسية", onClick = onRequestDefault)
-                    }, { Shelf(desk, tune, rests = { panel.open <= 0f && drawer.open <= 0f }) { player = true } }, ::act) { at ->
+                    }, ::act) { at ->
                         desk.menu = Menu(at) { HomeItems(vm, { desk.editing = true }, { settings = true }, { setup = true }) { cleaning = true } }
                     }
                     if (showEdit) EditMode(desk, layout, ::pick, { widgetsFor = it }) { settings = true }
@@ -276,12 +270,11 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
         val still = !showPanel && !showDrawer && !showEdit && !settings && !setup && !report
         // ارتداد الرجوع ينزل تحت الصفر وهو يتحرك، فلا يكفي أن يُسأل عن موضعه.
         val built = rememberPanelCopy(still, shown = { showPanel }) { pager.isScrollInProgress || entrance.left > 0f || away.clock.isRunning || away.clock.value > 0f }
-        if (showPanel || built.ready) key(built.copy) { UntilStopped { Panel(vm, glass, panel, shown = showPanel, stops = stops) } }
-        if (showDrawer) Drawer(vm, glass, drawer, stops)
-        MovingLine(desk, panel, drawer, stops, tune)
+        if (showPanel || built.ready) key(built.copy) { UntilStopped { Panel(vm, glass, panel, shown = showPanel) } }
+        if (showDrawer) Drawer(vm, glass, drawer)
         val island = remember { Animatable(0f) }
-        StatusLine(vm, Notes.cards, minute, { ink }, Modifier.behind(island), enters = vm.entrance, song = !shelved)
-        Island(vm, song = !shelved, called = player, onFold = { player = false }, open = island)
+        StatusLine(vm, Notes.cards, minute, { ink }, Modifier.behind(island), enters = vm.entrance)
+        Island(vm, open = island)
         if (cleaning) Cleanup(vm, scene) { cleaning = false }
         if (settings) HomeSettings(vm, scene, onReport = { settings = false; report = true }) { settings = false }
         if (report) ReportSheet(vm, scene) { report = false }
@@ -358,7 +351,7 @@ private fun rememberPanelCopy(still: Boolean, shown: () -> Boolean, moving: () -
 private const val REST_MS = 250L
 
 @Composable
-private fun Pages(desk: Desk, layout: Layout, isDefaultHome: Boolean, prompt: @Composable () -> Unit, shelf: @Composable BoxScope.() -> Unit, act: (Gesture) -> Unit, onHomeMenu: (from: Rect) -> Unit) {
+private fun Pages(desk: Desk, layout: Layout, isDefaultHome: Boolean, prompt: @Composable () -> Unit, act: (Gesture) -> Unit, onHomeMenu: (from: Rect) -> Unit) {
     val vm = desk.vm
     val pager = desk.pager
     val entrance = desk.entrance
@@ -404,7 +397,7 @@ private fun Pages(desk: Desk, layout: Layout, isDefaultHome: Boolean, prompt: @C
             // فوق الصفحات لا تحتها، وإلا أخذت هي لمسته.
             if (layout.top > 0.dp) Box(Modifier.fillMaxWidth().height(PROMPT), contentAlignment = Alignment.Center) { prompt() }
             // الشريط ونقاطه لصفحات الأيقونات، فتخرج معها حين تأتي الصفحة الجانبية.
-            Column(Modifier.align(Alignment.BottomCenter).graphicsLayer { translationX = -size.width * desk.aside }) {
+            Column(Modifier.align(Alignment.BottomCenter).graphicsLayer { translationX = -size.width * (desk.first - pager.currentPage - pager.currentPageOffsetFraction).coerceIn(0f, 1f) }) {
                 with(entrance) {
                     PageDots(
                         desk,
@@ -414,9 +407,22 @@ private fun Pages(desk: Desk, layout: Layout, isDefaultHome: Boolean, prompt: @C
                             .enter(0f, 1f)
                             .semantics { onLongClick("خيارات الشاشة") { onHomeMenu(Rect(desk.origin, 0f)); true } },
                     )
-                    Box(Modifier.padding(horizontal = SIDE).fillMaxWidth().height(layout.dock)) {
-                        Dock(desk, layout)
-                        shelf()
+                    Box(Modifier.enter(0f, 1f).padding(horizontal = SIDE).fillMaxWidth().height(layout.dock).glass(desk.glass, DOCK_CORNER)) {
+                        LazyRow(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, userScrollEnabled = false) {
+                            items(vm.dock, key = { it.key }) { entry ->
+                                AppItem(
+                                    vm, entry, layout.icon, { desk.dockMenu(entry) },
+                                    Modifier
+                                        .animateItem(fadeInSpec = spring(stiffness = 400f), placementSpec = spring(.8f, 400f), fadeOutSpec = spring(stiffness = 400f))
+                                        .graphicsLayer {
+                                            with(desk.away) { leave(entry) }
+                                            if (desk.carries(entry.key)) alpha = 0f
+                                        }
+                                        .width(layout.dockCell)
+                                        .height(layout.dock),
+                                )
+                            }
+                        }
                     }
                 }
             }

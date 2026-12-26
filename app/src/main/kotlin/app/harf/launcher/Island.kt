@@ -132,10 +132,10 @@ fun android.graphics.Rect.isCentered(width: Int) = abs(centerX() - width / 2) < 
 /** تكفي [PILL] لفتحة عرضها حتى 40، والأعرض توسّعها حتى لا يختفي طرفاها تحته. */
 private fun pillWidth(hole: Dp) = maxOf(PILL.width, hole + PILL_SIDES)
 
-/** ما تحجزه الجزيرة من وسط الشريط العلوي، والفتحة وحدها حين لا يعمل شيء. [hole] عرض فتحة الوسط، و[song] هل الأغنية فيها. يُقرأ عند القياس وحده. */
+/** ما تحجزه الجزيرة من وسط الشريط العلوي، والفتحة وحدها حين لا يعمل شيء. [hole] عرض فتحة الوسط. يُقرأ عند القياس وحده. */
 @Composable
-fun islandRoom(hole: Dp, song: Boolean): State<Dp> =
-    animateDpAsState(if ((if (song) Live.now else Live.besidesSong) != null) pillWidth(hole) + 10.dp else maxOf(40.dp, hole), spring(.9f, 260f), label = "room")
+fun islandRoom(hole: Dp): State<Dp> =
+    animateDpAsState(if (Live.now != null) pillWidth(hole) + 10.dp else maxOf(40.dp, hole), spring(.9f, 260f), label = "room")
 
 private val RED = Color(0xFFFF5A4D)
 private val AMBER = Color(0xFFFFC46B)
@@ -146,7 +146,6 @@ private val SOFT = Color(0xB3FFFFFF)
  * جزيرة سوداء تلتحم بفتحة الكاميرا وتتمدد منها حين يعمل شيء من [Live].
  * الضغط يعيدك إلى التطبيق، والضغط المطوّل أو السحب لأسفل يفتح أزرار التحكم، وهي لا توقف شيئًا بنفسها.
  * [act] يفتح القفل أولًا إن كان الجوال مقفلًا.
- * والأغنية تُترك للرف حين تكون [song] خاطئة، ومنه تفتح [called] أزرارها هنا، و[onFold] حين تُطوى.
  * فوق التطبيقات الأخرى ([Takeover]) تختفي حين تكون [shown] خاطئة، وتنطوي مع [outside]، وتخبر بمكانها في [onBounds].
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -155,9 +154,6 @@ fun Island(
     vm: LauncherViewModel,
     modifier: Modifier = Modifier,
     shown: Boolean = true,
-    song: Boolean = true,
-    called: Boolean = false,
-    onFold: () -> Unit = {},
     outside: Int = 0,
     onBounds: (Rect) -> Unit = {},
     /** كم اتسعت، من 0 إلى 1. ومن يعرض الشريط العلوي يخفيه بها، فلا يظهر طرفه من خلف زواياها. */
@@ -167,7 +163,7 @@ fun Island(
     val view = LocalView.current
     val context = view.context
     val density = LocalDensity.current
-    val live: Any? = if (!shown) null else if (called) Live.media else if (song) Live.now else Live.besidesSong
+    val live: Any? = if (shown) Live.now else null
     var last by remember { mutableStateOf<Any?>(null) }
     if (live != null) last = live
     var wide by remember { mutableStateOf(false) }
@@ -181,12 +177,8 @@ fun Island(
     val moment = live is PowerMoment
     LaunchedEffect(moment) { wide = moment }
     LaunchedEffect(outside) { wide = false }
-    LaunchedEffect(called) { if (called) wide = true }
     suspend fun settle(speed: Float = open.velocity) { open.animateTo(if (wide) 1f else 0f, spring(dampingRatio = if (wide) .72f else .85f, stiffness = 300f), speed) }
-    LaunchedEffect(wide) {
-        settle()
-        if (!wide) onFold()
-    }
+    LaunchedEffect(wide) { settle() }
     val now = last ?: return
     // الصغيرة، فمنها تخرج بطاقة التطبيق وإليها ترجع.
     val place = remember { arrayOf(Rect.Zero) }

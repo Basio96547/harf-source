@@ -264,7 +264,7 @@ fun LockScreen(
             }
         }
         // خارج العمود الذي يخفت، فهو وحده ما يبقى.
-        FallingLine(glass, word, Modifier.graphicsLayer { alpha = 1 - wake.rest }, ink, accent) { lift.value }
+        FallingLine(word, Modifier.graphicsLayer { alpha = 1 - wake.rest }, ink, accent) { lift.value }
     }
 }
 

@@ -1,36 +1,30 @@
 package app.harf.launcher
 
-import android.os.SystemClock
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.tappableElementIgnoringVisibility
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.unit.Density
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import kotlin.math.sin
-import kotlinx.coroutines.delay
 
 /** ميل قطّة القلم في طرفي الخط، نسبةً إلى سماكته. */
 const val NIB = .19f
 
 /**
- * خط واحد يمر بحرف كله: كشيدة كلمة اليوم على القفل، ثم رف التطبيقات، ثم الحد في اللوحة، ثم سطر الحروف في الدرج.
+ * خط من خطوط كشيدة: كشيدة كلمة اليوم على القفل، والحد في اللوحة، والسطر تحت حروف الدرج.
  * [right] و[left] أعلى طرفيه، و[thick] سماكته نازلًا منهما.
  */
 data class Line(val right: Offset, val left: Offset, val thick: Float) {
@@ -58,101 +52,41 @@ fun lerp(from: Line, to: Line, part: Float) = Line(lerp(from.right, to.right, pa
 /** يبدأ وينتهي بلا قفزة. */
 fun smooth(part: Float) = part.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
 
-/** بُعد الرف عن طرفي الشاشة، ووسطه عن أسفل خانات الشريط السفلي: تحت الأيقونات ولا تلمسها موجته. */
-private val SHELF_IN = 20.dp
-private val SHELF_RISE = 6.5.dp
-private val SHELF_THICK = 5.dp
-
-/** رف شاشة بين [left] و[right] تنتهي خاناتها عند [bottom]. القفل والرئيسية يحسبانه من هنا، فلا يقفز الخط بينهما. */
-fun Density.shelf(left: Float, right: Float, bottom: Float): Line {
-    val top = bottom - (SHELF_RISE + SHELF_THICK / 2).toPx()
-    return Line(Offset(right - SHELF_IN.toPx(), top), Offset(left + SHELF_IN.toPx(), top), SHELF_THICK.toPx())
-}
-
-/** ما يلوَّن من الخط، بنسبة من طوله من اليمين. [wave] كم يتموج من 0 إلى 1، و[clock] ساعة موجته. */
-data class Lit(val from: Float, val to: Float, val wave: Float = 0f, val clock: Long = 0)
-
-private fun lerp(from: Lit, to: Lit, part: Float) =
-    Lit(lerp(from.from, to.from, part), lerp(from.to, to.to, part), lerp(from.wave, to.wave, part), maxOf(from.clock, to.clock))
-
-/** الخط بألوانه في لحظة. */
-data class Pen(val line: Line, val ink: Color, val accent: Color, val lit: Lit)
-
-fun lerp(from: Pen, to: Pen, part: Float) = Pen(lerp(from.line, to.line, part), lerp(from.ink, to.ink, part), lerp(from.accent, to.accent, part), lerp(from.lit, to.lit, part))
-
-/** أعلى ما تبلغه الموجة: دون أسفل الأيقونات. */
-private val WAVE = 2.6.dp
-/** ما تهدأ فيه عند طرفيها حتى تتصل ببقية الخط. */
-private val CALMS = 24.dp
-
-fun DrawScope.write(pen: Pen, alpha: Float = 1f) {
-    val (line, ink, accent, lit) = pen
+/** الخط بألوانه. يلوَّن منه ما بين [from] و[to]، بنسبة من طوله من اليمين. */
+fun DrawScope.write(line: Line, ink: Color, accent: Color = ink, from: Float = 0f, to: Float = 0f, alpha: Float = 1f) {
     if (alpha <= 0f || line.length <= 0f) return
-    if (lit.to <= lit.from) return drawPath(line.path(), ink, alpha)
+    val start = from.coerceIn(0f, 1f)
+    val end = to.coerceIn(0f, 1f)
+    if (end <= start) return drawPath(line.path(), ink, alpha)
     // يدخل الحبر تحت الملوَّن قليلًا، فلا يظهر بينهما خيط من الخلفية.
     val lap = .75f / line.length
-    if (lit.from > 0f) drawPath(line.cut(0f, lit.from + lap).path(), ink, alpha)
-    if (lit.to < 1f) drawPath(line.cut(lit.to - lap, 1f).path(), ink, alpha)
-    val part = line.cut(lit.from.coerceAtLeast(0f), lit.to.coerceAtMost(1f))
-    drawPath(if (lit.wave > .01f) waved(part, lit) else part.path(), accent, alpha)
-}
-
-/** الخط متموجًا بسماكة قلمه، وطرفاه في مكانهما. */
-private fun DrawScope.waved(line: Line, lit: Lit): Path {
-    val lean = line.thick * NIB
-    val steps = (line.length / 3.dp.toPx()).toInt().coerceAtLeast(1)
-    val points = List(steps + 1) { i ->
-        val at = line.at(i / steps.toFloat())
-        val rest = minOf(1f, (line.right.x - at.x) / CALMS.toPx(), (at.x - line.left.x) / CALMS.toPx())
-        val x = at.x / density
-        at.copy(y = at.y + WAVE.toPx() * lit.wave * rest * (sin(x / 6 + lit.clock / 190.0) + .6 * sin(x / 3.1 - lit.clock / 130.0)).toFloat())
-    }
-    return Path().apply {
-        points.forEachIndexed { i, it -> if (i == 0) moveTo(it.x + lean, it.y) else lineTo(it.x + lean, it.y) }
-        for (it in points.asReversed()) lineTo(it.x - lean, it.y + line.thick)
-        close()
-    }
+    if (start > 0f) drawPath(line.cut(0f, start + lap).path(), ink, alpha)
+    if (end < 1f) drawPath(line.cut(end - lap, 1f).path(), ink, alpha)
+    drawPath(line.cut(start, end).path(), accent, alpha)
 }
 
 /** لون ما يمتلئ من الخط فوق هذا المكان من الخلفية: لونها البارز مقروءًا عليه. */
 fun GlassSource.accentAt(part: Rect) = toneAt(part).let { backdrop().accent.readableOver(it, light = it.isBright) }
 
-/** [faint] ما يخفت به ما لم يُلوَّن. */
-fun GlassSource.pen(line: Line, lit: Lit = Lit(0f, 0f), faint: Float = 1f) = line.bounds.let { Pen(line, inkAt(it).copy(alpha = faint), accentAt(it), lit) }
-
-/** ما بقي من الأغنية أهدأ مما مضى. */
-private const val LEFT_OF_SONG = .5f
-
-/** الأغنية على الخط: يمتلئ بقدر ما مضى منها، ويتموج ما دامت تعمل، ويستقيم حين تقف. */
-@Stable
-class Tune {
-    internal val here = Animatable(0f)
-    internal val beat = Animatable(0f)
-    private var part by mutableFloatStateOf(0f)
-    private var clock by mutableLongStateOf(0L)
-
-    val lit get() = Lit(0f, part * here.value, beat.value, clock)
-    val faint get() = lerp(1f, LEFT_OF_SONG, here.value.coerceIn(0f, 1f))
-
-    internal fun hear(media: Playing) {
-        // ساعة الجوال نفسها، فتبقى الموجة كما هي بين القفل والرئيسية.
-        clock = SystemClock.uptimeMillis()
-        val now = if (media.duration > 0) media.position() / media.duration.toFloat() else 1f
-        // أغنية جديدة أو قفزة: يلحقها الخط ولا يقفز.
-        part = if (here.value == 0f || !media.isPlaying) now else lerp(part, now, .2f)
-    }
-}
-
-/** تتابع ما يعمل ما دام الخط [seen]. مستقلة، فلا يُعاد تركيب الشاشة كلها مع كل خبر من المشغّل. */
+/**
+ * كشيدة كلمة اليوم حين تُترك بقدر [lift]: تنزل من بين نصفيها وتعتدل، وتذوب حيث الشريط السفلي في الرئيسية.
+ * وما كُتب منها حين تُركت يكمل كتابته في الطريق.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun FollowTune(tune: Tune, seen: Boolean) {
-    val media = Live.media
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(media, seen) {
-        if (media == null || !seen) return@LaunchedEffect
-        // 30 رسمة في الثانية كأعمدة الجزيرة، ولا تُبقي الشاشة على أعلى تردد.
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { do { tune.hear(media); delay(33) } while (media.isPlaying) }
-    }
-    LaunchedEffect(media != null) { tune.here.animateTo(if (media != null) 1f else 0f, spring(stiffness = 120f)) }
-    LaunchedEffect(media?.isPlaying == true) { tune.beat.animateTo(if (media?.isPlaying == true) 1f else 0f, spring(stiffness = 120f)) }
+fun FallingLine(from: WordLine, modifier: Modifier, ink: () -> Color, accent: () -> Color, lift: () -> Float) {
+    val buttons = WindowInsets.tappableElementIgnoringVisibility.getBottom(LocalDensity.current)
+    val start = remember { arrayOfNulls<Line>(1) }
+    Spacer(modifier.fillMaxSize().drawBehind {
+        val down = lift()
+        // مكان الكلمة قبل أن تصعد مع السحبة، فيبدأ من حيث هي تمامًا. ولونها يُقرأ معه لأنه يتغير كلما زُحزحت.
+        ink()
+        if (down <= 0f || start[0] == null) start[0] = from.place?.takeIf { it.isAttached }?.let { place -> from.word?.line?.moved(place.positionInRoot()) }
+        val word = start[0]?.takeIf { down > 0f } ?: return@drawBehind
+        // وسط الشريط، بين استدارتيه.
+        val side = (SIDE + DOCK_CORNER).toPx()
+        val middle = size.height - buttons - (DOCK_BOTTOM + (dockIcon(size.width.toDp()) + DOCK_ROOM) / 2).toPx()
+        val goal = Line(Offset(size.width - side, middle), Offset(side, middle), 5.dp.toPx())
+        write(lerp(word.cut(0f, from.drawn()), goal, smooth(down)), ink(), accent(), to = from.passed(), alpha = 1 - smooth((down - .6f) / .35f))
+    })
 }

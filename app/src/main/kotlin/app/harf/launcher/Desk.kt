@@ -43,9 +43,9 @@ private val GAP = 21.dp
 val DOTS = 34.dp
 val PROMPT = 60.dp
 
-/** أيقونة الشريط السفلي في شاشة بهذا العرض، ومثلها أيقونة [NextApps]. والشريط تطبيقات تقف على خط ([Shelf]) بلا زجاج. */
+/** أيقونة الشريط السفلي في شاشة بهذا العرض، ومثلها أيقونة [NextApps]. */
 fun dockIcon(width: Dp) = ((width - SIDE * 2) / COLUMNS - GAP).coerceAtMost(ICON_DP.dp)
-/** ما يزيد به ارتفاع الشريط السفلي عن أيقونته، وبُعده عن حافة الشاشة، واستدارة ما هو مثله من زجاج. */
+/** ما يزيد به ارتفاع الشريط السفلي عن أيقونته، وبُعده عن حافة الشاشة، واستدارته. */
 val DOCK_ROOM = 28.dp
 val DOCK_BOTTOM = 9.dp
 val DOCK_CORNER = 34.dp
@@ -103,9 +103,6 @@ class Layout(val width: Dp, val height: Dp, hasPrompt: Boolean, options: Options
     }
 
     fun innerPlate(cell: Rect): Rect = with(density) { Rect(cell.center - Offset(0f, NAME_DP.dp.toPx() / 2), inner.toPx() / 2) }
-
-    /** تحت أيقونات الشريط السفلي، حيث خط الرف. */
-    fun onShelf(at: Offset) = with(density) { at.y > (height - DOCK_ROOM / 2).toPx() }
 
     fun inDock(at: Offset) = with(density) { at.y > (height - dock).toPx() }
     fun inGrid(at: Offset) = with(density) { at.y < (top + gridHeight).toPx() }
@@ -183,8 +180,6 @@ class Desk(
     val first get() = if (vm.options.sidePage) 1 else 0
     /** -1 على الصفحة الجانبية. */
     val page get() = pager.currentPage - first
-    /** كم ظهر من الصفحة الجانبية، وبقدره يخرج الشريط السفلي. */
-    val aside get() = (first - pager.currentPage - pager.currentPageOffsetFraction).coerceIn(0f, 1f)
 
     fun carries(mark: String) = carried?.let { it.tile.mark == mark && (it.tile !is WidgetTile || it.picture != null) } == true
 
@@ -229,8 +224,6 @@ class Desk(
     /** الضغطة المطولة: قائمة ما تحتها، أو إطار الأداة، ثم يُرفع إن تحركت الإصبع. ما بعدها كله لهذه الشاشة، فلا يفتح تطبيقًا ولا يقلب صفحة. */
     suspend fun PointerInputScope.hold(onHomeMenu: (from: Rect) -> Unit) = awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
-        // الأغنية على الرف لها ضغطتها المطولة.
-        if (Live.media != null && folder == null && layout.onShelf(down.position)) return@awaitEachGesture
         if (page < 0 || framed != null || carried != null || !staysStill(down)) return@awaitEachGesture
         val grab = grabAt(down.position)
         if (grab == null && folder?.closing == false) return@awaitEachGesture

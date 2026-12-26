@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -23,8 +22,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -88,29 +85,21 @@ fun GraphicsLayerScope.uncovered(top: Int, tall: Int, shown: Int) {
     compositingStrategy = CompositingStrategy.ModulateAlpha
 }
 
-/** الحد نفسه. ومع [stops] يصل إليه الخط من رف الرئيسية، فلا يُرسم هنا حتى تكتمل اللوحة. */
+/** الحد نفسه. يُكتب من اليمين مع نزول اللوحة. */
 @Composable
-fun SplitLine(glass: GlassSource, split: Split, open: Boolean, panel: PanelState, stops: Stops?, modifier: Modifier) {
+fun SplitLine(glass: GlassSource, split: Split, open: Boolean, panel: PanelState, modifier: Modifier) {
     val view = LocalView.current
-    var line by remember { mutableStateOf<Line?>(null) }
-    if (stops != null) DisposableEffect(stops) { onDispose { stops.split = null } }
-    val density = LocalDensity.current
-    val fling = with(density) { FLING.toPx() }
+    val ink = rememberGlassInk(glass)
+    val fling = with(LocalDensity.current) { FLING.toPx() }
     var pulls by remember { mutableStateOf(false) }
     Spacer(
-        modifier.fillMaxWidth().height(28.dp)
-            .onGloballyPositioned {
-                val tall = with(density) { THICK.toPx() }
-                val (from, middle) = it.positionInRoot().run { x to y + it.size.height / 2f }
-                val now = Line(Offset(from + it.size.width, middle - tall / 2), Offset(from, middle - tall / 2), tall)
-                line = now
-                stops?.split = Stop(now, HANDLE)
-            }
+        modifier.fillMaxWidth().height(28.dp).inked(ink)
             .drawBehind {
-                val at = line ?: return@drawBehind
-                if (stops != null && panel.open < 1f) return@drawBehind
-                val pen = glass.pen(at, HANDLE)
-                write(pen.copy(line = at.moved(Offset(-at.left.x, (size.height - at.thick) / 2 - at.left.y))))
+                val written = smooth((panel.open - .5f) / .45f)
+                if (written <= 0f) return@drawBehind
+                val top = (size.height - THICK.toPx()) / 2
+                val line = Line(Offset(size.width, top), Offset(0f, top), THICK.toPx()).cut(0f, written)
+                write(line, ink.color, glass.accentAt(ink.bounds), HANDLE_FROM / written, HANDLE_TO / written)
             }
             .draggable(
                 // سحبة إلى أعلى بدأت عليه وهو مرفوع تطوي اللوحة، والتي رفعته لا تطويها بما زاد.
@@ -128,4 +117,5 @@ fun SplitLine(glass: GlassSource, split: Split, open: Boolean, panel: PanelState
 
 private val THICK = 4.dp
 /** مقبضه في وسطه. */
-private val HANDLE = Lit(.42f, .58f)
+private const val HANDLE_FROM = .42f
+private const val HANDLE_TO = .58f

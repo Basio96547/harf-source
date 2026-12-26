@@ -166,12 +166,12 @@ fun rememberPanelState(): PanelState {
  * تنزل من أعلى الشاشة فوق الرئيسية: الوقت والمفاتيح السريعة ثم الأوامر ثم ما يعمل الآن ثم الإشعارات وملخصها، كل عنصر بعد الذي قبله.
  * وقائمة الواي فاي أو البلوتوث تأخذ مكان ما تحت الوقت حتى تُغلق.
  * [replyTo] مفتاح إشعار تُفتح بطاقته وحقل الرد جاهز.
- * وبين المفاتيح والإشعارات خط يُسحب ([Split])، ومع [stops] يصل إليه من رف الرئيسية.
+ * وبين المفاتيح والإشعارات خط يُسحب ([Split]).
  * وبلا [shown] تُبنى وتُقاس ولا توضع على الشاشة، فلا يبقى لأول السحبة إلا رسمها.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Panel(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, replyTo: String? = null, shown: Boolean = true, stops: Stops? = null) {
+fun Panel(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, replyTo: String? = null, shown: Boolean = true) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -223,7 +223,7 @@ fun Panel(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, replyTo:
         }
     }
 
-    val drop = Modifier.drops(panel, stops)
+    val drop = Modifier.drops(panel)
     // عدسة كل سطح تنمو وهو ينزل.
     val depth = remember(panel) { { ((panel.open - .1f) * 1.6f).coerceIn(0f, 1f) } }
 
@@ -263,7 +263,7 @@ fun Panel(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, replyTo:
                 }
                 if (editing) put("apps") { MoreButtons(vm, glass, Modifier.animateItem()) }
                 put(LEVELS) { Levels(glass, split, shown, it) }
-                put("line") { SplitLine(glass, split, vm.options.panelFull, panel, stops, if (stops == null) it else Modifier) }
+                put("line") { SplitLine(glass, split, vm.options.panelFull, panel, it) }
 
                 put("command") { CommandBar(commander, glass, it) }
                 // ما يتحرك بلا توقف لا يعمل وهي مخفية.
@@ -340,23 +340,23 @@ private fun Modifier.unplaced() = clearAndSetSemantics {}.layout { content, limi
 
 /**
  * يظهر حين تبلغ حافة اللوحة النازلة مكانه من الشاشة، لا قبلها.
- * والكل ينزل بالمقدار نفسه، فلا يمر شيء فوق جاره. وما تحت الحد ينتظر أن يمر عليه الخط صاعدًا.
+ * والكل ينزل بالمقدار نفسه، فلا يمر شيء فوق جاره.
  */
-private fun Modifier.drops(panel: PanelState, stops: Stops?) = this then Drops(panel, stops)
+private fun Modifier.drops(panel: PanelState) = this then Drops(panel)
 
-private data class Drops(val panel: PanelState, val stops: Stops?) : ModifierNodeElement<DropsNode>() {
-    override fun create() = DropsNode(panel, stops)
-    override fun update(node: DropsNode) { node.panel = panel; node.stops = stops }
+private data class Drops(val panel: PanelState) : ModifierNodeElement<DropsNode>() {
+    override fun create() = DropsNode(panel)
+    override fun update(node: DropsNode) { node.panel = panel }
 }
 
-private class DropsNode(var panel: PanelState, var stops: Stops?) : Modifier.Node(), LayoutModifierNode, LayoutAwareModifierNode {
+private class DropsNode(var panel: PanelState) : Modifier.Node(), LayoutModifierNode, LayoutAwareModifierNode {
     private var top = 0f
     private var screen = 0f
     private val layer: GraphicsLayerScope.() -> Unit = {
         val open = panel.open.coerceAtMost(1f)
         val reach = REVEAL.toPx()
         // ما تحت آخر الشاشة يكتمل مع اكتمال النزول، فيكون ظاهرًا حين يُمرَّر إليه.
-        val here = ((open * screen - top.coerceAtMost(screen - reach)) / reach).coerceIn(0f, 1f) * (stops?.run { passed(top, open) } ?: 1f)
+        val here = ((open * screen - top.coerceAtMost(screen - reach)) / reach).coerceIn(0f, 1f)
         translationY = (open - 1) * LAG.toPx()
         scaleX = .9f + .1f * here
         scaleY = scaleX

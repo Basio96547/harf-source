@@ -186,15 +186,6 @@ class Entrance {
         // بلا طبقة وسيطة: أسرع، ولا يُقص ظل الزجاج عند حدود العنصر.
         compositingStrategy = CompositingStrategy.ModulateAlpha
     }
-
-    /** تطبيقات الرف تنزل عليه واحدًا بعد آخر، والخط سبقها إليه. */
-    fun GraphicsLayerScope.land(index: Int) {
-        val fall = smooth((clock.value - .1f - index * .07f) / .6f)
-        if (fall >= 1f) return
-        // دون أيقونات آخر صف، فلا يمر فوقها.
-        translationY = (fall - 1) * 72.dp.toPx()
-        alpha *= (fall * 2).coerceAtMost(1f)
-    }
 }
 
 /** تبدأ من جديد كلما تغيّر [trigger]، ومن أول إطار حتى لا تومض الواجهة كاملة قبلها. وتنتظر [ready] فلا تفوت الأيقونات. */
