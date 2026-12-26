@@ -129,12 +129,10 @@ fun LockScreen(
     // زحزحة خفيفة كل دقيقة والشاشة خافتة، حتى لا يبقى أثر الساعة فيها.
     fun GraphicsLayerScope.nudge() = (now.value.time / 60_000 % 7 - 3) * 1.5.dp.toPx() * (1 - wake.level)
     val scope = rememberCoroutineScope()
-    // كالرئيسية: ثابتة لا تميل مع اليد، فلا تقفز الخلفية بين الشاشتين.
-    val tilt = { Offset.Zero }
     // كم ارتفعت الشاشة مع الإصبع: من 0 إلى 1.
     val lift = remember { Animatable(0f) }
     val zoom = { lift.value * ENTRANCE_ZOOM + (1 - wake.level) * .05f }
-    val glass = rememberGlassSource(backdrop, tilt, zoom) { lift.value + wake.level }
+    val glass = rememberGlassSource(backdrop, zoom) { lift.value + wake.level }
     val bright = MaterialTheme.colorScheme.onSurface
     val ink = { lerp(lerp(backdrop.glow, Color.White, .45f), lerp(bright, backdrop.accent, .1f), wake.level) }
     LaunchedEffect(phase) {
@@ -182,7 +180,7 @@ fun LockScreen(
                 },
             ),
     ) {
-        BackdropImage(backdrop, Modifier.glassSource(glass), tilt, zoom)
+        BackdropImage(backdrop, Modifier.glassSource(glass), zoom)
         Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = lerp(DIM * (1 - wake.level), 1f, wake.rest)) })
         val island = remember { Animatable(0f) }
         StatusLine(vm, Notes.cards.filter { it.isListed(privacy) }, time = null, ink, Modifier.behind(island).graphicsLayer { alpha = lerp(.6f, 1f, wake.level) * (1 - wake.rest); translationX = nudge() })

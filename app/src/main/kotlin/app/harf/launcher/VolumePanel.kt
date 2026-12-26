@@ -38,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAbsoluteAlignment
 import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toAndroidRectF
@@ -145,10 +144,10 @@ class VolumeOver(private val harf: Harf, private val windows: WindowManager, pri
         val backdrop = harf.settled(seen) ?: return
         // مدتها من ظهورها لا من الضغطة، فلا تفوت كلها على جوال مشغول.
         LaunchedEffect(Unit) { if (presses.at > 0) presses.at = SystemClock.uptimeMillis() }
-        val glass = rememberGlassSource(backdrop, { Offset.Zero }, { 0f }) {}
+        val glass = rememberGlassSource(backdrop, { 0f }) {}
         Box(Modifier.fillMaxSize().preferredFrameRate(FrameRateCategory.High)) {
             // لا تُرسم هنا، بل ينكسر جزؤها الذي تحت الزجاج.
-            BackdropImage(backdrop, Modifier.graphicsLayer { alpha = 0f }.glassSource(glass), { Offset.Zero }) { 0f }
+            BackdropImage(backdrop, Modifier.graphicsLayer { alpha = 0f }.glassSource(glass)) { 0f }
             VolumePanel(glass, Modifier.align(BiasAbsoluteAlignment(1f, -.4f)).onGloballyPositioned { place = it.boundsInWindow() }, presses, ::remove)
         }
     }

@@ -101,7 +101,7 @@ class Bubbles(private val harf: Harf, private val windows: WindowManager, privat
         val vm = harf.vm
         val backdrop = vm.backdrop ?: return
         val scope = rememberCoroutineScope()
-        val glass = rememberGlassSource(backdrop, { Offset.Zero }, { 0f }) {}
+        val glass = rememberGlassSource(backdrop, { 0f }) {}
         val ink = rememberGlassInk(glass)
         val all = talks(Notes.all, vm.options.bubbles)
         var last by remember { mutableStateOf<Note?>(null) }
@@ -134,7 +134,7 @@ class Bubbles(private val harf: Harf, private val windows: WindowManager, privat
 
         val tall = screen.height() / harf.resources.displayMetrics.density
         val wide = screen.width() / harf.resources.displayMetrics.density
-        BackdropImage(backdrop, Modifier.graphicsLayer { alpha = 0f }.requiredWidth(wide.dp).requiredHeight(tall.dp).glassSource(glass), { Offset.Zero }) { 0f }
+        BackdropImage(backdrop, Modifier.graphicsLayer { alpha = 0f }.requiredWidth(wide.dp).requiredHeight(tall.dp).glassSource(glass)) { 0f }
         Box(
             Modifier.fillMaxSize()
                 .semantics { contentDescription = "محادثة ${note.title}"; role = Role.Button; onClick("ردّ") { open(note); true } }

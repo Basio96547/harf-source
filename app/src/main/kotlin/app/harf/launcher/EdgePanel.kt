@@ -179,8 +179,8 @@ fun EdgeColumn(vm: LauncherViewModel, backdrop: Backdrop, front: String, open: (
     val view = LocalView.current
     val options = vm.options
     LaunchedEffect(vm.apps) { vm.apps?.let { Habits.update(view.context, it) } }
-    val glass = rememberGlassSource(backdrop, { Offset.Zero }, { 0f }) { open() }
-    val scene = rememberGlassSource(backdrop, { Offset.Zero }) { open() }
+    val glass = rememberGlassSource(backdrop, { 0f }) { open() }
+    val scene = rememberGlassSource(backdrop) { open() }
     val ink = rememberGlassInk(glass)
     var choosing by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf<Menu?>(null) }
@@ -191,7 +191,7 @@ fun EdgeColumn(vm: LauncherViewModel, backdrop: Backdrop, front: String, open: (
     fun toggle(app: AppEntry) { options.edgeApps = if (app.key in options.edgeApps) options.edgeApps - app.key else options.edgeApps + app.key }
 
     Box(Modifier.fillMaxSize().preferredFrameRate(FrameRateCategory.High).pointerInput(Unit) { detectTapGestures { close() } }) {
-        BackdropImage(backdrop, Modifier.graphicsLayer { alpha = 0f }.glassSource(glass), { Offset.Zero }) { 0f }
+        BackdropImage(backdrop, Modifier.graphicsLayer { alpha = 0f }.glassSource(glass)) { 0f }
         Box(if (menu != null) Modifier.fillMaxSize().glassSource(scene, behind = glass) else Modifier.fillMaxSize()) {
             AnimatedContent(
                 choosing,
