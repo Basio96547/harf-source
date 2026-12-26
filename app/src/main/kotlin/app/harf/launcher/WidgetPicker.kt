@@ -9,18 +9,13 @@ import android.os.UserHandle
 import android.view.MotionEvent
 import android.view.View
 import android.widget.RemoteViews
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,12 +49,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,7 +80,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.drawable.toBitmap
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val HOME = AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
@@ -139,33 +132,23 @@ fun WidgetPicker(vm: LauncherViewModel, glass: GlassSource, onPick: (WidgetTile)
     val sought = normalize(words)
     val found = makers.orEmpty().filter { sought in it.spelling }
 
-    val scope = rememberCoroutineScope()
     val ink = rememberGlassInk(glass)
-    // كم نزلت اللوحة: 0 مفتوحة و1 خارج الشاشة.
-    val down = remember { Animatable(1f) }
-    var tall by remember { mutableIntStateOf(1) }
-    LaunchedEffect(Unit) { down.animateTo(0f, spring(dampingRatio = .8f, stiffness = 320f)) }
-    fun close() {
-        focus.clearFocus()
-        scope.launch {
-            down.animateTo(1f, spring(stiffness = 500f))
-            onClose()
-        }
-    }
-    BackHandler(onBack = ::close)
+    val sheet = rememberSheet(onClose)
+    // تنزل لوحة المفاتيح مع أول نزولها.
+    LaunchedEffect(sheet) { snapshotFlow { sheet.down.value > .1f }.collect { if (it) focus.clearFocus() } }
     fun pick(offer: Offer) {
-        if (activity != null) vm.widgets.add(activity, offer.info, offer.across, offer.down) { onPick(it); close() }
+        if (activity != null) vm.widgets.add(activity, offer.info, offer.across, offer.down) { onPick(it); sheet.close() }
     }
 
     Box(
-        Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { close() } }.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility).imePadding().padding(10.dp),
+        Modifier.fillMaxSize().pulls(sheet).pointerInput(Unit) { detectTapGestures { sheet.close() } }.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility).imePadding().padding(10.dp),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Column(
             Modifier
                 .fillMaxHeight(.82f)
-                .onSizeChanged { tall = it.height.coerceAtLeast(1) }
-                .graphicsLayer { translationY = down.value.coerceAtLeast(-.02f) * (size.height + 60.dp.toPx()) }
+                .onSizeChanged { sheet.travel = it.height.coerceAtLeast(1).toFloat() }
+                .graphicsLayer { translationY = sheet.down.value.coerceAtLeast(-.02f) * (size.height + 60.dp.toPx()) }
                 .fillMaxWidth()
                 .glass(glass, 34.dp, ink, blur = 28.dp, calm = .5f)
                 .clip(RoundedCornerShape(34.dp))
@@ -174,11 +157,6 @@ fun WidgetPicker(vm: LauncherViewModel, glass: GlassSource, onPick: (WidgetTile)
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .draggable(
-                        rememberDraggableState { dy -> scope.follow(down, (down.value + dy / tall).coerceAtLeast(0f)) },
-                        Orientation.Vertical,
-                        onDragStopped = { speed -> if (speed > tall || down.value > .3f && speed > -tall) close() else down.animateTo(0f, spring(dampingRatio = .8f, stiffness = 400f)) },
-                    )
                     .padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 12.dp),
                 Arrangement.spacedBy(12.dp),
             ) {

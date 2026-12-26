@@ -13,6 +13,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder.AudioSource
+import android.os.SystemClock
 import java.io.FileNotFoundException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel.MapMode
@@ -37,7 +38,7 @@ private const val LONGEST = HERTZ * 40
 private const val BETWEEN = HERTZ * 2 / 5
 private const val CHUNK = HERTZ / 20
 
-/** ملف النموذج 115 ميغابايت، فلا يُفتح مرتين معًا. */
+/** ملف النموذج 75 ميغابايت، فلا يُفتح مرتين معًا. */
 private val one = Mutex()
 
 /**
@@ -50,14 +51,18 @@ suspend fun Context.listen(expected: suspend () -> Pair<List<String>, List<Strin
     val recording = launch(Dispatchers.IO) { record(sound, level) }
     withContext(Dispatchers.Default) {
         one.withLock {
+            val start = SystemClock.uptimeMillis()
             npuWords { SpeechNet(this@listen) }.use { net ->
+                val opened = SystemClock.uptimeMillis()
                 val (words, people) = names.await()
                 val dictation = Dictation(sound.samples, net.speller, words, people, net::scores)
                 var read = 0
                 while (true) {
                     val size = sound.size
                     if (size - read < BETWEEN && size < LONGEST) { delay(40); continue }
+                    val asked = SystemClock.uptimeMillis()
                     val told = npuWords { dictation.read(size) }
+                    if (read == 0) noteEar("يعمل على NPU. فُتح في ${opened - start} م.ث، وقرأ أول مرة في ${SystemClock.uptimeMillis() - asked} م.ث")
                     ensureActive() // أوقفتَه وهو يقرأ.
                     if (told.done) { recording.cancel(); return@use told.text }
                     if (told.text.isNotEmpty()) heard(told.text)

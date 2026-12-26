@@ -50,6 +50,7 @@ class Ear(
                 if (said.isEmpty()) told("لم أسمع كلامًا واضحًا", null) else heard(said, true)
             } catch (e: NpuMissing) {
                 ownMissing = e.message
+                context.noteEar("لا يعمل. ${e.message}")
                 startPhone()
             } catch (_: MicBusy) {
                 fail("الميكروفون مشغول الآن")

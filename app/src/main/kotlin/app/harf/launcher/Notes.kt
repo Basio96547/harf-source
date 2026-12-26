@@ -123,6 +123,8 @@ class NotesService : NotificationListenerService() {
     private val rung = mutableSetOf<String>()
 
     override fun onListenerConnected() {
+        // في وضع الأمان لا يُقرأ إشعار، والنظام يعرض المكالمة والمنبه بنفسه.
+        if ((application as Harf).safe) return
         live?.stop()
         live = LiveWatcher(this).apply {
             start()
@@ -149,6 +151,7 @@ class NotesService : NotificationListenerService() {
 
     // إشعار التنزيل يتحدث عدة مرات في الثانية، فلا تُقرأ القائمة كلها من النظام مع كل تحديث.
     override fun onNotificationPosted(sbn: StatusBarNotification, ranking: RankingMap?) {
+        if ((application as Harf).safe) return
         live?.onPosted(sbn)
         val old = Notes.find(sbn.key)
         val note = sbn.toNote(ranking)

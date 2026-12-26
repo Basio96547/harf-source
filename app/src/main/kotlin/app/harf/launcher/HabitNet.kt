@@ -27,6 +27,8 @@ private const val DAY_SECONDS = 24 * 3600L
 /** عادة مضى عليها هذا القدر يضعف وزنها إلى النصف. */
 private const val HALF_LIFE = 14f * DAY_SECONDS
 private const val RATE = .3f
+/** أثر ما فُتح حديثًا لا يتجاوز هذا العدد من الفتحات. */
+private const val REMEMBERED = 20
 
 /** فتح تطبيق، والوقت بالثواني. */
 class Opening(val time: Long, val app: String)
@@ -38,12 +40,12 @@ class Opening(val time: Long, val app: String)
 class HabitNet(openings: List<Opening>, private val zone: TimeZone = TimeZone.getDefault()) {
     /** الأكثر فتحًا أولًا. */
     val apps = openings.groupingBy { it.app }.eachCount().entries.sortedByDescending { it.value }.take(NET_APPS).map { it.key }
+    private val slot = apps.withIndex().associate { it.value to it.index }
     private val slots: IntArray
     private val times: LongArray
     private val rows = Array(NET_INPUTS) { FloatArray(apps.size) }
 
     init {
-        val slot = apps.withIndex().associate { it.value to it.index }
         val known = openings.filter { it.app in slot }
         slots = IntArray(known.size) { slot.getValue(known[it].app) }
         times = LongArray(known.size) { known[it].time }
@@ -72,7 +74,7 @@ class HabitNet(openings: List<Opening>, private val zone: TimeZone = TimeZone.ge
 
     /** خطوة كل وزن تصغر كلما تكرر تصحيحه، ومجموع ما صُحّح في [moved]. */
     private fun correct(i: Int, importance: Float, moved: Array<FloatArray>) {
-        val input = inputs(i, times[i])
+        val input = inputs(slots, times, i, times[i])
         val error = scores(input)
         val top = error.max()
         for (app in error.indices) error[app] = exp(error[app] - top)
@@ -85,14 +87,14 @@ class HabitNet(openings: List<Opening>, private val zone: TimeZone = TimeZone.ge
         }
     }
 
-    /** ما تراه الشبكة في الوقت [now] وقد سبقته [count] فتحة. كل مدخل بين 0 و1. */
-    private fun inputs(count: Int, now: Long) = FloatArray(NET_INPUTS).also { input ->
+    /** ما تراه الشبكة في الوقت [now] وقد سبقته أول [count] فتحة من [slots]. كل مدخل بين 0 و1. */
+    private fun inputs(slots: IntArray, times: LongArray, count: Int, now: Long) = FloatArray(NET_INPUTS).also { input ->
         fun chained(i: Int, until: Long) = i >= 0 && until - times[i] <= CHAIN_SECONDS
         if (chained(count - 1, now)) {
             input[slots[count - 1]] = 1f
             if (chained(count - 2, times[count - 1])) input[BEFORE + slots[count - 2]] = 1f
         } else input[FRESH] = 1f
-        for (back in minOf(count, 20) downTo 1) input[TRACE + slots[count - back]] = .8f.pow(back - 1)
+        for (back in minOf(count, REMEMBERED) downTo 1) input[TRACE + slots[count - back]] = .8f.pow(back - 1)
 
         val local = now + zone.getOffset(now * 1000) / 1000
         val hour = local.mod(DAY_SECONDS) / 3600f - .5f
@@ -107,10 +109,17 @@ class HabitNet(openings: List<Opening>, private val zone: TimeZone = TimeZone.ge
     }
 
     /** للمقارنة في الاختبارات وحدها: ما يجب أن يصل إليه معالج الذكاء. */
-    internal fun reference(now: Long) = scores(inputs(times.size, now))
+    internal fun reference(now: Long) = scores(inputs(slots, times, times.size, now))
+
+    /** لقياس الدقة وحده: أول [count] تطبيقات من [shown] بعد [past]، بالأوزان المتعلمة من قبل. */
+    internal fun expected(past: List<Opening>, now: Long, shown: Set<String>, count: Int): List<String> {
+        val last = past.asReversed().asSequence().filter { it.app in slot }.take(REMEMBERED).toList().asReversed()
+        val scores = scores(inputs(IntArray(last.size) { slot.getValue(last[it].app) }, LongArray(last.size) { last[it].time }, last.size, now))
+        return apps.indices.filter { apps[it] in shown }.sortedByDescending { scores[it] }.take(count).map(apps::get)
+    }
 
     fun context(now: Long): ByteBuffer = ByteBuffer.allocateDirect(NET_INPUTS).also { bytes ->
-        for (value in inputs(times.size, now)) bytes.put((value * 255).roundToInt().toByte())
+        for (value in inputs(slots, times, times.size, now)) bytes.put((value * 255).roundToInt().toByte())
         bytes.rewind()
     }
 
@@ -123,3 +132,46 @@ class HabitNet(openings: List<Opening>, private val zone: TimeZone = TimeZone.ge
         }
     }
 }
+
+/** يُحكم على آخر هذا العدد من الفتحات: يكفي ليهدأ الحظ، ويتبع تغيّر العادة خلال أيام. */
+private const val JUDGED = 300
+/** ما يُتعلَّم منه قبل أول فتحة يُحكم عليها. */
+private const val WARM = 100
+/** تتعلم الشبكة من جديد كل هذا العدد، لا بعد كل فتحة كما في الاستعمال، فيبقى القياس رخيصًا. */
+private const val RETRAIN = 20
+/** أقل من هذا لا تُقارن نسبتاه. */
+const val JUDGE_MIN = 200
+
+/** هل كان ما فُتح فعلًا في شريط الشبكة، وفي شريط الأكثر فتحًا. */
+data class Verdict(val net: Boolean, val most: Boolean)
+
+/**
+ * يعيد آخر الفتحات بترتيبها ويسأل عن كل واحدة: هل كان تطبيقها بين أول [count] قبل أن يُفتح؟
+ * لا يرى أيٌّ من الطرفين إلا ما سبقها. وما ليس في [shown] لا يظهر في الشريط، فلا يُحكم عليه.
+ * حسابه على المعالج العادي لأنه قياس نادر لا يُعرض منه ترتيب.
+ */
+fun judge(openings: List<Opening>, shown: Set<String>, count: Int, zone: TimeZone = TimeZone.getDefault()): List<Verdict> {
+    val from = maxOf(openings.size - JUDGED, WARM)
+    if (from >= openings.size) return emptyList()
+    val opened = LinkedHashMap<String, Int>()
+    for (i in 0 until from) opened.merge(openings[i].app, 1, Int::plus)
+    var net = HabitNet(openings.subList(0, from), zone)
+    return buildList {
+        for (i in from until openings.size) {
+            val past = openings.subList(0, i)
+            if (i > from && (i - from) % RETRAIN == 0) net = HabitNet(past, zone)
+            val next = openings[i]
+            if (next.app in shown) {
+                // الترتيب نفسه الذي في HabitNet.apps، محسوبًا مما سبق وحده.
+                val most = opened.entries.filter { it.key in shown }.sortedByDescending { it.value }.take(count)
+                add(Verdict(next.app in net.expected(past, next.time, shown, count), most.any { it.key == next.app }))
+            }
+            opened.merge(next.app, 1, Int::plus)
+        }
+    }
+}
+
+/** حصيلة القياس: عدد الفتحات، وإصابات كلٍّ منهما. */
+data class Accuracy(val openings: Int, val net: Int, val most: Int)
+
+fun accuracyOf(verdicts: List<Verdict>) = Accuracy(verdicts.size, verdicts.count { it.net }, verdicts.count { it.most })

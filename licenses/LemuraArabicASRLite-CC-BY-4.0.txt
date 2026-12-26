@@ -1,6 +1,7 @@
 lemura-arabic-asr-lite, by Lemura Labs (2026), adapted from the NVIDIA FastConformer foundation.
 https://huggingface.co/lemuralabs/lemura-arabic-asr-lite
-Changes: the weights are quantised to 8 bits and compiled for the Hexagon v68 processor (app/src/main/assets/ear.onnx).
+Changes: most weights are quantised to 4 bits and the rest to 8, and the network is compiled for the Hexagon v68 processor
+(app/src/main/assets/ear.onnx). The rounding is measured on speech from google/fleurs and MASC, both CC BY 4.0.
 
 Attribution 4.0 International
 

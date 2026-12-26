@@ -131,7 +131,7 @@ class EdgePanel(private val harf: Harf, private val windows: WindowManager, priv
             val backdrop = harf.settled(remember { harf.behind }) ?: return@add
             LaunchedEffect(Unit) {
                 snapshotFlow { pull.closed }.first { it }
-                panel?.let(windows::removeView)
+                panel?.let(windows::removeViewImmediate)
                 panel = null
                 harf.forget()
             }
