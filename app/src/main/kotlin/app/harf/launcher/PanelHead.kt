@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -90,14 +92,15 @@ private fun Seen(ink: GlassInk) {
 }
 
 @Composable
-fun HeadButton(glass: GlassSource, label: String, icon: Int, lit: Boolean = false, calm: Float = 0f, onClick: () -> Unit) {
+fun HeadButton(glass: GlassSource, label: String, icon: Int, lit: Boolean = false, calm: Float = 0f, state: String? = null, onClick: () -> Unit) {
     val touches = remember { MutableInteractionSource() }
     val ink = rememberGlassInk(glass)
     val fill by animateFloatAsState(if (lit) 1f else 0f, spring(dampingRatio = .7f, stiffness = 320f), label = "fill")
     Box(
         Modifier.size(48.dp).glass(glass, 24.dp, ink, blur = if (calm > 0) 26.dp else 2.dp, calm = calm, touch = rememberGlassTouch(touches)).clip(CircleShape)
             .drawBehind { if (fill > .01f) drawCircle(ink.color, size.minDimension / 2 * fill.coerceAtMost(1f)) }
-            .clickable(touches, indication = null, onClick = onClick),
+            .clickable(touches, indication = null, onClick = onClick)
+            .semantics { if (state != null) stateDescription = state },
         contentAlignment = Alignment.Center,
     ) {
         AnimatedContent(icon, transitionSpec = { swap() }, label = label) {

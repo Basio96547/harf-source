@@ -82,10 +82,10 @@ class LetterPlaces(private val rows: List<List<Char>>, private val glyphs: List<
 
 /**
  * حروف الأقسام بدل البحث: أول لمسة تختار، والإصبع يمر عليها فترتفع تحته كموجة، ومع كل حرف [onPick] ونقرة خفيفة.
- * [picked] الحرف الباقي بعد رفع الإصبع. و[bubble] زجاج فقاعة تُظهر الحرف فوق الإصبع، ولا يُعطى داخل بطاقة زجاجية.
+ * [picked] الحرف الباقي بعد رفع الإصبع، و[onAt] وسطه من يسار السطح. و[bubble] زجاج فقاعة تُظهر الحرف فوق الإصبع، ولا يُعطى داخل بطاقة زجاجية.
  */
 @Composable
-fun Letters(sections: List<Char>, ink: GlassInk, modifier: Modifier = Modifier, picked: () -> Char? = { null }, bubble: GlassSource? = null, onPick: (Char) -> Unit) {
+fun Letters(sections: List<Char>, ink: GlassInk, modifier: Modifier = Modifier, picked: () -> Char? = { null }, bubble: GlassSource? = null, onAt: (Float) -> Unit = {}, onPick: (Char) -> Unit) {
     val rows = remember(sections) { letterRows(sections) }
     if (sections.size < 2) return
     val view = LocalView.current
@@ -111,6 +111,7 @@ fun Letters(sections: List<Char>, ink: GlassInk, modifier: Modifier = Modifier, 
                             val now = places.at(at)
                             if (now == held) return
                             held = now
+                            onAt(places.center(now.first, now.second).x)
                             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             pick(rows[now.first][now.second])
                         }
@@ -144,7 +145,7 @@ fun Letters(sections: List<Char>, ink: GlassInk, modifier: Modifier = Modifier, 
                             compositingStrategy = CompositingStrategy.ModulateAlpha
                         }
                         .size(LETTER_ROW)
-                        .semantics { onClick(letter.shown) { pick(letter); true } },
+                        .semantics { onClick(letter.shown) { onAt(center.x); pick(letter); true } },
                     Alignment.Center,
                 ) { Text(letter.shown, color = ink.color, style = type.copy(fontSize = type.fontSize * places.shrink), maxLines = 1, softWrap = false) }
             }

@@ -45,7 +45,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onLayoutRectChanged
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -345,7 +344,7 @@ fun WidgetView(vm: LauncherViewModel, tile: WidgetTile, modifier: Modifier) {
     val window = LocalWindowInfo.current.containerSize
     var place by remember { mutableStateOf<Rect?>(null) }
     val backdrop = vm.backdrop
-    val light = backdrop != null && (place?.let { backdrop.tone(it).luminance() > DARK_INK_OVER } ?: backdrop.light)
+    val light = backdrop != null && (place?.let { backdrop.tone(it).isBright } ?: backdrop.light)
     val spot = modifier.onLayoutRectChanged(debounceMillis = SETTLE_MS) {
         val at = it.boundsInRoot
         // صفحة لم تصل بعد: مكانها حين تصل، فالصفحات بعرض الشاشة.

@@ -252,7 +252,7 @@ private const val PER_ROW = 4
  * الضغط المطول خارج التحرير يفتح قائمة المفتاح عبر [onList] إن كانت له، أو صفحته. ورسومها تتحرك حين تصير [visible].
  */
 @Composable
-fun Toggles(vm: LauncherViewModel, glass: GlassSource, editing: Boolean, visible: Boolean, onList: (Toggle) -> Unit, close: () -> Unit, place: Modifier) {
+fun Toggles(vm: LauncherViewModel, glass: GlassSource, split: Split, editing: Boolean, visible: Boolean, onList: (Toggle) -> Unit, close: () -> Unit, place: Modifier) {
     val options = vm.options
     val context = LocalContext.current
     val view = LocalView.current
@@ -324,11 +324,16 @@ fun Toggles(vm: LauncherViewModel, glass: GlassSource, editing: Boolean, visible
         val wide = constraints.maxWidth / PER_ROW
         val placed = tiles.map { it.measure(Constraints.fixedWidth(wide)) }
         val high = (placed.maxOfOrNull { it.height } ?: 0) + 16.dp.roundToPx()
-        layout(constraints.maxWidth, ((placed.size + PER_ROW - 1) / PER_ROW * high - 16.dp.roundToPx()).coerceAtLeast(0)) {
+        fun tall(rows: Int) = (rows * high - 16.dp.roundToPx()).coerceAtLeast(0)
+        val rows = (placed.size + PER_ROW - 1) / PER_ROW
+        val shown = split.ofRows(tall(minOf(rows, 1)), tall(rows))
+        layout(constraints.maxWidth, shown) {
             placed.forEachIndexed { i, tile ->
                 val id = all[i]
                 val at = if (id == dragged) finger else spots.getValue(id).value
-                tile.placeRelative((at.x * wide).roundToInt(), (at.y * high).roundToInt(), if (id == dragged) 1f else 0f)
+                val top = (at.y * high).roundToInt()
+                // ما فوقه الخط لا يُوضع، فلا يأخذ لمسة ما ظهر مكانه.
+                if (top < shown) tile.placeRelativeWithLayer((at.x * wide).roundToInt(), top, if (id == dragged) 1f else 0f) { uncovered(top, tile.height, shown) }
             }
         }
     }

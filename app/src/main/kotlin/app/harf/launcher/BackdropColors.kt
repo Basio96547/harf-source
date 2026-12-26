@@ -55,7 +55,8 @@ private const val MAP_COLUMNS = 24
 private const val MAP_ROWS = 48
 
 /** فوق هذا السطوع يكون الداكن أوضح من الأبيض. */
-const val DARK_INK_OVER = .22f
+private const val DARK_INK_OVER = .22f
+val Color.isBright get() = luminance() > DARK_INK_OVER
 
 /** ألوان الصورة كما تظهر عبر الزجاج، في شبكة صغيرة تكفي لاختيار لون الكتابة. */
 fun Bitmap.colorMap() = samples(0 until MAP_ROWS).map { lerp(it, Color.White, .06f) }.toList()

@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.graphics.scale
 import androidx.lifecycle.viewModelScope
 import kotlin.math.abs
@@ -165,11 +166,12 @@ fun rememberPanelState(): PanelState {
  * تنزل من أعلى الشاشة فوق الرئيسية: الوقت والمفاتيح السريعة ثم الأوامر ثم ما يعمل الآن ثم الإشعارات وملخصها، كل عنصر بعد الذي قبله.
  * وقائمة الواي فاي أو البلوتوث تأخذ مكان ما تحت الوقت حتى تُغلق.
  * [replyTo] مفتاح إشعار تُفتح بطاقته وحقل الرد جاهز.
+ * وبين المفاتيح والإشعارات خط يُسحب ([Split])، ومع [stops] يصل إليه من رف الرئيسية.
  * وبلا [shown] تُبنى وتُقاس ولا توضع على الشاشة، فلا يبقى لأول السحبة إلا رسمها.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Panel(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, replyTo: String? = null, shown: Boolean = true) {
+fun Panel(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, replyTo: String? = null, shown: Boolean = true, stops: Stops? = null) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -177,6 +179,8 @@ fun Panel(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, replyTo:
     /** تطبيقات فُتحت مجموعتها. */
     var unfolded by remember { mutableStateOf(Notes.all.filter { it.key == replyTo }.map(Note::owner).toSet()) }
     var editing by remember { mutableStateOf(false) }
+    val split = remember { Split(vm.options, scope) }
+    LaunchedEffect(editing, vm.options.panelFull) { split.match(editing || vm.options.panelFull) }
     /** الواي فاي أو البلوتوث، تأخذ قائمته مكان ما تحت الرأس. */
     var near by remember { mutableStateOf<Toggle?>(null) }
     // مع إشعارات تنتظر يبدأ المشغّل سطرًا واحدًا، فيظهر أولها بلا تمرير. وضغطة تفتحه كاملًا.
@@ -219,7 +223,7 @@ fun Panel(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, replyTo:
         }
     }
 
-    val drop = Modifier.drops(panel)
+    val drop = Modifier.drops(panel, stops)
     // عدسة كل سطح تنمو وهو ينزل.
     val depth = remember(panel) { { ((panel.open - .1f) * 1.6f).coerceIn(0f, 1f) } }
 
@@ -249,7 +253,7 @@ fun Panel(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, replyTo:
                     put("near") { NearCard(toggle, glass, it.animateItem(placementSpec = SETTLE)) { turn(null) } }
                     return@LazyColumn
                 }
-                put("toggles") { Toggles(vm, glass, editing, shown, onList = ::turn, close = { panel.settle(false) }, drop) }
+                put("toggles") { Toggles(vm, glass, split, editing, shown, onList = ::turn, close = { panel.settle(false) }, drop) }
                 if (editing) put("how") {
                     val ink = rememberGlassInk(glass)
                     Text(
@@ -258,7 +262,8 @@ fun Panel(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, replyTo:
                     )
                 }
                 if (editing) put("apps") { MoreButtons(vm, glass, Modifier.animateItem()) }
-                put(LEVELS) { Levels(glass, shown, it.padding(vertical = 4.dp)) }
+                put(LEVELS) { Levels(glass, split, shown, it) }
+                put("line") { SplitLine(glass, split, vm.options.panelFull, panel, stops, if (stops == null) it else Modifier) }
 
                 put("command") { CommandBar(commander, glass, it) }
                 // ما يتحرك بلا توقف لا يعمل وهي مخفية.
@@ -325,8 +330,8 @@ fun Panel(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, replyTo:
             // السحب من فوقه يمرر القائمة كالسحب عليها.
             vm, under, Modifier.align(Alignment.BottomCenter).scrollable(list, Orientation.Vertical, reverseDirection = true).windowInsetsPadding(WindowInsets.tappableElementIgnoringVisibility.only(WindowInsetsSides.Bottom)).onSizeChanged { strip = it.height }, learn = shown,
         ) { panel.open }
-        // مرّ مقبض الصوت إلى الأعلى، فتظهر لوحته مع الأزرار.
-        val passed by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.run { isNotEmpty() && none { it.key == LEVELS } } } }
+        // مرّت كلمة الصوت إلى الأعلى أو طواها الخط، فتظهر لوحته مع الأزرار.
+        val passed by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.run { isNotEmpty() && none { it.key == LEVELS && it.size > 0 } } } }
         if (passed) VolumePanel(under, Modifier.align(BiasAbsoluteAlignment(1f, -.4f)))
     }
 }
@@ -335,23 +340,23 @@ private fun Modifier.unplaced() = clearAndSetSemantics {}.layout { content, limi
 
 /**
  * يظهر حين تبلغ حافة اللوحة النازلة مكانه من الشاشة، لا قبلها.
- * والكل ينزل بالمقدار نفسه، فلا يمر شيء فوق جاره.
+ * والكل ينزل بالمقدار نفسه، فلا يمر شيء فوق جاره. وما تحت الحد ينتظر أن يمر عليه الخط صاعدًا.
  */
-private fun Modifier.drops(panel: PanelState) = this then Drops(panel)
+private fun Modifier.drops(panel: PanelState, stops: Stops?) = this then Drops(panel, stops)
 
-private data class Drops(val panel: PanelState) : ModifierNodeElement<DropsNode>() {
-    override fun create() = DropsNode(panel)
-    override fun update(node: DropsNode) { node.panel = panel }
+private data class Drops(val panel: PanelState, val stops: Stops?) : ModifierNodeElement<DropsNode>() {
+    override fun create() = DropsNode(panel, stops)
+    override fun update(node: DropsNode) { node.panel = panel; node.stops = stops }
 }
 
-private class DropsNode(var panel: PanelState) : Modifier.Node(), LayoutModifierNode, LayoutAwareModifierNode {
+private class DropsNode(var panel: PanelState, var stops: Stops?) : Modifier.Node(), LayoutModifierNode, LayoutAwareModifierNode {
     private var top = 0f
     private var screen = 0f
     private val layer: GraphicsLayerScope.() -> Unit = {
         val open = panel.open.coerceAtMost(1f)
         val reach = REVEAL.toPx()
         // ما تحت آخر الشاشة يكتمل مع اكتمال النزول، فيكون ظاهرًا حين يُمرَّر إليه.
-        val here = ((open * screen - top.coerceAtMost(screen - reach)) / reach).coerceIn(0f, 1f)
+        val here = ((open * screen - top.coerceAtMost(screen - reach)) / reach).coerceIn(0f, 1f) * (stops?.run { passed(top, open) } ?: 1f)
         translationY = (open - 1) * LAG.toPx()
         scaleX = .9f + .1f * here
         scaleY = scaleX
@@ -372,8 +377,8 @@ private class DropsNode(var panel: PanelState) : Modifier.Node(), LayoutModifier
 private val REVEAL = 110.dp
 /** ما يتأخره المحتوى عن مكانه في أول السحبة. */
 private val LAG = 64.dp
-/** الوقت والمفاتيح والمقبضان. */
-private const val ABOVE_FOLD = 3
+/** الوقت والمفاتيح والسطوع والصوت والخط تحتها. */
+private const val ABOVE_FOLD = 4
 /** أكثر ما يظهر معًا من عناصر القائمة. */
 private const val ON_SCREEN = 12
 private const val LEVELS = "levels"
@@ -395,7 +400,9 @@ private fun MediaCard(vm: LauncherViewModel, media: Playing, full: Boolean, modi
     val touches = remember { MutableInteractionSource() }
     // غلاف مصغّر إلى بضع نقاط ثم مكبّر: تموّج ألوانه بلا كلفة تمويه.
     val colors = remember(media.art) { media.art?.asAndroidBitmap()?.scale(5, 3)?.asImageBitmap() }
-    val tall by animateDpAsState(if (!full) 76.dp else if (media.duration > 0) 156.dp else 122.dp, spring(dampingRatio = .8f, stiffness = 420f), label = "tall")
+    // ما يزيد به سطرا الأغنية مع خط الجوال الكبير.
+    val grown = with(LocalDensity.current) { (43.dp * (16.sp.toDp() / 16.dp - 1)).coerceAtLeast(0.dp) }
+    val tall by animateDpAsState(grown + if (!full) 76.dp else if (media.duration > 0) 156.dp else 122.dp, spring(dampingRatio = .8f, stiffness = 420f), label = "tall")
     FixedHeight { Box(
         modifier.jelly(touches, depth = .03f).fillMaxWidth().height(tall).clip(RoundedCornerShape(26.dp))
             .drawBehind {
