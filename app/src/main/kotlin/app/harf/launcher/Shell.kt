@@ -258,12 +258,17 @@ object Shell {
         try { service?.screenshot() } catch (_: RemoteException) { }
     }
 
+    /** ما خُزّن ومتى كان آخر فتح له حينها. */
+    private val stored = mutableMapOf<String, Long>()
+
     /** يُستدعى والشاشة مطفأة، فلا يشعر به شيء على الشاشة. */
     suspend fun storeIdleApps(context: Context, apps: List<AppEntry>, kept: Set<String>) {
         if (!ready || !context.mayReadUsage) return
         val now = System.currentTimeMillis()
-        val idle = context.lastUsedApps(apps).filter { now - it.second > IDLE_MS }.map { it.first.component.packageName }
-            .filter { it != Live.media?.packageName && it != Live.recording?.packageName && it !in kept }
+        val idle = context.lastUsedApps(apps).filter { now - it.second > IDLE_MS }.map { (app, opened) -> app.component.packageName to opened }
+            .filter { (name) -> name != Live.media?.packageName && name != Live.recording?.packageName && name !in kept }
+            // خُزّن ولم يُفتح بعدها: لا يُعاد مع كل انطفاء للشاشة.
+            .filter { (name, opened) -> stored.put(name, opened) != opened }.map { it.first }
         try { service?.store(idle) } catch (_: RemoteException) { }
     }
 }
