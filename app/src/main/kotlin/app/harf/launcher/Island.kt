@@ -8,6 +8,7 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -54,6 +55,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,8 +68,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -83,6 +87,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -111,6 +116,12 @@ fun cameraHole(): android.graphics.Rect? {
     val cutout = view.rootWindowInsets?.displayCutout
         ?: remember(view, bar) { view.context.getSystemService(WindowManager::class.java).maximumWindowMetrics.windowInsets.displayCutout }
     return cutout?.boundingRects?.firstOrNull { it.top < bar }
+}
+
+/** ما تغطيه الجزيرة وهي تتسع: يختفي قبل أن يظهر طرفه من خلف زواياها. */
+fun Modifier.behind(island: Animatable<Float, AnimationVector1D>) = graphicsLayer {
+    alpha = 1 - (island.value * 3).coerceIn(0f, 1f)
+    compositingStrategy = CompositingStrategy.ModulateAlpha
 }
 
 /** منتصف الكاميرا من أعلى الشاشة. المستطيل قد يبدأ من حافة الشاشة وينتهي أسفل الكاميرا، فمنتصفه هو أعلى منها. */
@@ -145,6 +156,8 @@ fun Island(
     shown: Boolean = true,
     outside: Int = 0,
     onBounds: (Rect) -> Unit = {},
+    /** كم اتسعت، من 0 إلى 1. ومن يعرض الشريط العلوي يخفيه بها، فلا يظهر طرفه من خلف زواياها. */
+    open: Animatable<Float, AnimationVector1D> = remember { Animatable(0f) },
     act: (then: () -> Unit) -> Unit = { it() },
 ) {
     val view = LocalView.current
@@ -155,7 +168,6 @@ fun Island(
     if (live != null) last = live
     var wide by remember { mutableStateOf(false) }
     val grow = remember { Animatable(0f) }
-    val open = remember { Animatable(0f) }
     LaunchedEffect(live != null) {
         if (live == null) wide = false
         grow.animateTo(if (live == null) 0f else 1f, spring(dampingRatio = if (live == null) .9f else .62f, stiffness = 260f))
@@ -165,10 +177,13 @@ fun Island(
     val moment = live is PowerMoment
     LaunchedEffect(moment) { wide = moment }
     LaunchedEffect(outside) { wide = false }
-    LaunchedEffect(wide) { open.animateTo(if (wide) 1f else 0f, spring(dampingRatio = if (wide) .72f else .85f, stiffness = 300f)) }
+    suspend fun settle(speed: Float = open.velocity) { open.animateTo(if (wide) 1f else 0f, spring(dampingRatio = if (wide) .72f else .85f, stiffness = 300f), speed) }
+    LaunchedEffect(wide) { settle() }
     val now = last ?: return
     // الصغيرة، فمنها تخرج بطاقة التطبيق وإليها ترجع.
     val place = remember { arrayOf(Rect.Zero) }
+    /** عرض المتسعة. */
+    val room = remember { intArrayOf(0) }
 
     fun reopen() {
         val (packageName, request) = sourceOf(now)
@@ -199,7 +214,9 @@ fun Island(
     )
     val tall by animateFloatAsState(if (now is Playing) 176f else if (now is PowerMoment && now.charging) 112f else 128f, spring(.8f, 300f), label = "tall")
     val touches = remember { MutableInteractionSource() }
-    var pulled by remember { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    // تتبع الإصبع بقدر ما تطول، فيبقى طرفها تحته.
+    val (travel, fling) = with(density) { (tall.dp - PILL.height).toPx() to FLING.toPx() }
 
     Box(
         modifier
@@ -210,6 +227,7 @@ fun Island(
                 val seed = 12.dp.toPx()
                 val width = lerp(lerp(seed, pill.toPx(), out), constraints.maxWidth - edge * 2, big).toInt().coerceAtLeast(1)
                 val height = lerp(lerp(seed, PILL.height.toPx(), out.coerceAtMost(1.15f)), tall.dp.toPx(), big).toInt().coerceAtLeast(1)
+                room[0] = constraints.maxWidth - (edge * 2).toInt()
                 val card = measurable.measure(constraints.copy(width, width, height, height))
                 val top = center.y - lerp(height / 2f, PILL.height.toPx() / 2, big.coerceIn(0f, 1f))
                 layout(constraints.maxWidth, card.height) {
@@ -238,16 +256,18 @@ fun Island(
                 )
             }
             .draggable(
-                rememberDraggableState { pulled += it }, Orientation.Vertical,
-                onDragStarted = { pulled = 0f },
-                onDragStopped = { if (pulled > 0) wide = true else if (pulled < 0) wide = false },
+                rememberDraggableState { dy -> scope.follow(open, (open.value + dy / travel).coerceIn(0f, 1f)) }, Orientation.Vertical,
+                onDragStopped = { speed ->
+                    wide = if (abs(speed) > fling) speed > 0 else open.value > if (wide) .75f else .25f
+                    settle(speed / travel)
+                },
             )
             .combinedClickable(touches, indication = null, onLongClickLabel = "أزرار التحكم", onLongClick = { wide = true }, onClick = ::reopen)
             .semantics { contentDescription = nameOf(now) },
     ) {
         // يختفي الصغير قبل أن يظهر الكبير، فلا يتداخلان. ولا يُعاد التركيب إلا عند هذين الحدين، لا مع كل إطار.
         val small by remember { derivedStateOf { open.value < .5f } }
-        val large by remember { derivedStateOf { open.value > .4f } }
+        val large by remember { derivedStateOf { open.value > .3f } }
         if (small) Kind(
             now,
             Modifier.fillMaxSize().graphicsLayer { alpha = ((grow.value - .55f) * 2.4f).coerceIn(0f, 1f) * (1 - open.value * 3).coerceIn(0f, 1f) }.padding(horizontal = 6.dp),
@@ -278,11 +298,17 @@ fun Island(
         }
         if (large) Kind(
             now,
-            Modifier.fillMaxSize().graphicsLayer {
-                val here = ((open.value - .5f) * 2).coerceIn(0f, 1f)
-                alpha = here
-                scaleX = .9f + .1f * here
-                scaleY = scaleX
+            // تُرتَّب مرة بمقاسها كاملةً وتصغر مع عرض الجزيرة، فلا يُقص طرفاها ولا يُعاد ترتيبها مع كل إطار.
+            Modifier.layout { measurable, constraints ->
+                val full = measurable.measure(Constraints.fixed(room[0], tall.dp.roundToPx()))
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    full.placeWithLayer((constraints.maxWidth - full.width) / 2, 0) {
+                        alpha = ((open.value - .33f) * 2).coerceIn(0f, 1f)
+                        scaleX = constraints.maxWidth / full.width.toFloat()
+                        scaleY = scaleX
+                        transformOrigin = TransformOrigin(.5f, 0f)
+                    }
+                }
             }.padding(start = 18.dp, end = 18.dp, top = 38.dp, bottom = 14.dp),
         ) { live ->
             FixedHeight {
@@ -412,12 +438,7 @@ fun Player(vm: LauncherViewModel, media: Playing) {
     Column(Modifier.fillMaxSize(), Arrangement.SpaceBetween) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Cover(vm, media, 48.dp, 13.dp)
-            AnimatedContent(media.title to media.artist, Modifier.weight(1f), transitionSpec = { swap() }, label = "track") { (title, artist) ->
-                Column(Modifier.fillMaxWidth()) {
-                    Text(title.ifEmpty { "يعمل الآن" }, color = Color.White, style = MaterialTheme.typography.labelLarge.copy(lineHeight = 22.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (artist.isNotEmpty()) Text(artist, color = SOFT, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
+            Track(media, Modifier.weight(1f))
             Beats(media.isPlaying, Modifier.size(24.dp, 18.dp))
         }
         // أزرار التشغيل وشريط التقدم لا تنعكس مع العربية، كما في كل المشغلات.
@@ -425,12 +446,38 @@ fun Player(vm: LauncherViewModel, media: Playing) {
             if (media.duration > 0) Progress(media)
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(26.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
                 Key("السابق", media.can(PlaybackState.ACTION_SKIP_TO_PREVIOUS), media::previous) { skip(-1) }
-                val pause by animateFloatAsState(if (media.isPlaying) 1f else 0f, spring(.6f, 420f), label = "pause")
-                Key(if (media.isPlaying) "أوقف مؤقتًا" else "شغّل", true, media::toggle) { playPause(pause, Color.White) }
+                PlayKey(media)
                 Key("التالي", media.can(PlaybackState.ACTION_SKIP_TO_NEXT), media::next) { skip(1) }
             }
         }
     }
+}
+
+/** المشغّل في سطر واحد، حين تحتاج الإشعارات إلى مكانه. */
+@Composable
+fun PlayerLine(vm: LauncherViewModel, media: Playing) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Cover(vm, media, 48.dp, 13.dp)
+    Track(media, Modifier.weight(1f))
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row {
+            PlayKey(media)
+            Key("التالي", media.can(PlaybackState.ACTION_SKIP_TO_NEXT), media::next) { skip(1) }
+        }
+    }
+}
+
+@Composable
+private fun Track(media: Playing, modifier: Modifier) = AnimatedContent(media.title to media.artist, modifier, transitionSpec = { swap() }, label = "track") { (title, artist) ->
+    Column(Modifier.fillMaxWidth()) {
+        Text(title.ifEmpty { "يعمل الآن" }, color = Color.White, style = MaterialTheme.typography.labelLarge.copy(lineHeight = 22.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (artist.isNotEmpty()) Text(artist, color = SOFT, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun PlayKey(media: Playing) {
+    val pause by animateFloatAsState(if (media.isPlaying) 1f else 0f, spring(.6f, 420f), label = "pause")
+    Key(if (media.isPlaying) "أوقف مؤقتًا" else "شغّل", true, media::toggle) { playPause(pause, Color.White) }
 }
 
 @Composable

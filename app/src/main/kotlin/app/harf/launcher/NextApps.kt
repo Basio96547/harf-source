@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.dp
 private val ABOVE = 10.dp
 
 @Composable
-private fun screenWidth() = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+fun screenWidth() = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
 
 /** ما يأخذه [NextApps] من أسفل الشاشة. */
 @Composable

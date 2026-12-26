@@ -8,7 +8,7 @@ import androidx.core.content.edit
 
 enum class IconShape(val label: String) { Squircle("سامسونج"), Circle("دائرة"), Rounded("مربع مستدير"), Original("كما صممها التطبيق") }
 
-enum class Gesture(val label: String) { None("لا شيء"), Drawer("درج التطبيقات"), Search("البحث"), Panel("لوحة الإشعارات"), Dim("خفوت الشاشة"), Edit("تحرير الشاشة") }
+enum class Gesture(val label: String) { None("لا شيء"), Drawer("درج التطبيقات"), Panel("لوحة الإشعارات"), Dim("خفوت الشاشة"), Edit("تحرير الشاشة") }
 
 enum class DrawerSort(val label: String) { Name("أبجدي"), Custom("ترتيبي") }
 
@@ -43,14 +43,19 @@ class Options(context: Context) {
     var showNames by saved(true, { getBoolean("showNames", it) }) { putBoolean("showNames", it) }
     /** لا سحب ولا إزالة ولا مجلدات جديدة حتى يُفتح. */
     var locked by saved(false, { getBoolean("locked", it) }) { putBoolean("locked", it) }
-    /** مفاتيح تطبيقات لا تظهر في الرئيسية ولا الدرج ولا البحث ولا المقترحة. */
+    /** مفاتيح تطبيقات لا تظهر في الرئيسية ولا الدرج ولا المقترحة. */
     var hidden by saved(emptySet<String>(), { d -> getStringSet("hidden", d).orEmpty().toSet() }) { putStringSet("hidden", it) }
     var swipeUp by saved(Gesture.Drawer, { d -> gesture("swipeUp", d) }) { putString("swipeUp", it.name) }
     var doubleTap by saved(Gesture.None, { d -> gesture("doubleTap", d) }) { putString("doubleTap", it.name) }
     var sidePage by saved(true, { getBoolean("sidePage", it) }) { putBoolean("sidePage", it) }
     var drawerSort by saved(DrawerSort.Name, { d -> DrawerSort.entries.find { it.name == getString("drawerSort", null) } ?: d }) { putString("drawerSort", it.name) }
-    /** أزرار اللوحة الظاهرة بترتيبها: أسماء [Toggle]، ومفاتيح تطبيقات أضفتها. */
+    /** أزرار اللوحة الظاهرة بترتيبها: أسماء [Toggle]، ومفاتيح تطبيقات أضفتها، وأزرار تطبيقات من لوحة الجوال ([PhoneTiles]). */
     var toggles by saved(Toggle.FIRST, { d -> getString("toggles", null)?.split(',')?.filter(String::isNotEmpty) ?: d }) { putString("toggles", it.joinToString(",")) }
+    /** أُخذ ما في لوحة الجوال من أزرار مرة، فما تخفيه منها بعدها لا يعود. */
+    var tookTiles by saved(false, { getBoolean("tookTiles", it) }) { putBoolean("tookTiles", it) }
+
+    /** خط اللوحة نازل: تظهر المفاتيح كلها والسطوع والصوت. ومرفوعًا يبقى صف واحد، والمكان للإشعارات ([Split]). */
+    var panelFull by saved(true, { getBoolean("panelFull", it) }) { putBoolean("panelFull", it) }
 
     // ---- آخر التطبيقات، وما فوق التطبيقات، وشاشة القفل
 
@@ -73,12 +78,17 @@ class Options(context: Context) {
 
     /** شريطنا العلوي بدل شريط الجوال داخل التطبيقات. */
     var barOverApps by saved(true, { getBoolean("barOverApps", it) }) { putBoolean("barOverApps", it) }
+    /** [VolumeOver]، ويحتاج Shizuku. */
+    var volumeOverApps by saved(true, { getBoolean("volumeOverApps", it) }) { putBoolean("volumeOverApps", it) }
     /** [FourthFirst]، ويحتاج Shizuku. */
     var fourthFirst by saved(true, { getBoolean("fourthFirst", it) }) { putBoolean("fourthFirst", it) }
     /** كم تنزل الجزيرة والشريط العلوي عن الموضع الذي يعلنه الجوال للكاميرا، بوحدة dp. */
     var islandDrop by saved(0, { getInt("islandDrop", it) }) { putInt("islandDrop", it) }
 
-    private fun android.content.SharedPreferences.gesture(name: String, or: Gesture) = Gesture.entries.find { it.name == getString(name, null) } ?: or
+    private fun android.content.SharedPreferences.gesture(name: String, or: Gesture) = getString(name, null).let { saved ->
+        // كان في الدرج حقل بحث، ولمن اختار فتحه مباشرة يبقى الدرج.
+        if (saved == "Search") Gesture.Drawer else Gesture.entries.find { it.name == saved } ?: or
+    }
 
     private fun <T> saved(start: T, read: android.content.SharedPreferences.(T) -> T, write: android.content.SharedPreferences.Editor.(T) -> Unit) =
         object : kotlin.properties.ReadWriteProperty<Options, T> {

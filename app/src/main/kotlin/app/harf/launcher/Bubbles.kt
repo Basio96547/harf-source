@@ -4,10 +4,12 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
@@ -24,6 +26,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -49,6 +52,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private val HEAD = 80.dp
+/** كم من الثانية تكمل فيها سيرها بعد أن تتركها، فتستقر حيث قُذفت لا حيث رُفع الإصبع. */
+private const val GLIDE = .12f
 
 /** رسائل المحادثات التي اخترت لها فقاعة، الأحدث أولًا. تختفي حين تُقرأ أو تُحذف كأي إشعار. */
 fun talks(notes: List<Note>, bubbles: Set<String>) = notes.filter { it.reply != null && it.key in bubbles }.sortedByDescending { it.time }
@@ -114,12 +119,15 @@ class Bubbles(private val harf: Harf, private val windows: WindowManager, privat
             y = at.y
             if (view.isAttachedToWindow) windows.updateViewLayout(view, at)
         }
-        /** يلتصق بأقرب الحافتين. */
-        fun settle() {
-            val from = at.x
-            val to = if (from + at.width / 2 < screen.width() / 2) 0 else screen.width() - at.width
-            motion[0] = scope.launch { animate(from.toFloat(), to.toFloat(), animationSpec = spring(dampingRatio = .68f, stiffness = 320f)) { now, _ -> move(now.toInt(), at.y) } }
+        /** يكمل طريقه بسرعة الإصبع، ويلتصق بالحافة التي قُذف نحوها. */
+        fun settle(speed: Offset = Offset.Zero) {
+            val from = Offset(at.x.toFloat(), at.y.toFloat())
+            val aim = from + speed * GLIDE
+            val to = Offset(if (aim.x + at.width / 2 < screen.width() / 2) 0f else (screen.width() - at.width).toFloat(), aim.y.coerceIn(0f, (screen.height() - at.height).toFloat()))
+            motion[0] = scope.launch { animate(Offset.VectorConverter, from, to, speed, spring(dampingRatio = .68f, stiffness = 320f)) { now, _ -> move(now.x.toInt(), now.y.toInt()) } }
         }
+        val pace = remember { VelocityTracker.obtain() }
+        DisposableEffect(pace) { onDispose(pace::recycle) }
         val down = remember { FloatArray(4) }
         val slop = remember { android.view.ViewConfiguration.get(view.context).scaledTouchSlop }
         var dragged by remember { mutableStateOf(false) }
@@ -132,6 +140,9 @@ class Bubbles(private val harf: Harf, private val windows: WindowManager, privat
                 .semantics { contentDescription = "محادثة ${note.title}"; role = Role.Button; onClick("ردّ") { open(note); true } }
                 // مكان الإصبع من الشاشة لا من النافذة، لأن النافذة تتحرك معه.
                 .pointerInteropFilter { event ->
+                    // النافذة تتحرك مع الإصبع، فتُقاس سرعته من الشاشة.
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) pace.clear()
+                    MotionEvent.obtain(event).run { setLocation(event.rawX, event.rawY); pace.addMovement(this); recycle() }
                     when (event.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
                             motion[0]?.cancel()
@@ -142,7 +153,7 @@ class Bubbles(private val harf: Harf, private val windows: WindowManager, privat
                             if (!dragged && hypot(event.rawX - down[0], event.rawY - down[1]) > slop) dragged = true
                             if (dragged) move((down[2] + event.rawX - down[0]).toInt(), (down[3] + event.rawY - down[1]).toInt())
                         }
-                        MotionEvent.ACTION_UP -> if (dragged) settle() else open(note)
+                        MotionEvent.ACTION_UP -> if (dragged) { pace.computeCurrentVelocity(1_000); settle(Offset(pace.xVelocity, pace.yVelocity)) } else open(note)
                         MotionEvent.ACTION_CANCEL -> settle()
                     }
                     true

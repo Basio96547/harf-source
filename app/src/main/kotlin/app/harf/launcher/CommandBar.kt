@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -50,7 +51,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /** يعيش مع اللوحة: حين تُطوى يُترك الميكروفون ويُنسى السؤال الذي لم تجب عنه. */
 @Composable
@@ -102,8 +105,10 @@ fun CommandBar(commander: Commander, glass: GlassSource, modifier: Modifier) {
                     if (commander.words.isEmpty()) Text(
                         if (listening) "أسمعك…" else "اكتب أمرًا، مثل «اتصل بأحمد»",
                         color = ink.quiet,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = MaterialTheme.typography.labelLarge.fontSize),
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     inner()
                 }

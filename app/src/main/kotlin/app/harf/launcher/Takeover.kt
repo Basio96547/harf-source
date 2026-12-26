@@ -41,6 +41,7 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.gestures.Orientation
@@ -132,7 +133,7 @@ private const val POPUPS_DP = 420
 /** كل كم يُنظر إلى التطبيق تحت بطاقة ظاهرة. */
 private const val REFRESH_MS = 1_000L
 /** تكتمل حركة الاختفاء قبل إزالة النافذة. */
-private const val LEAVE_MS = 700L
+const val WINDOW_LEAVE_MS = 700L
 /** بعد لمسة أو شاشة جديدة يكون التطبيق قد أخفى شريط الحالة، والفيديو يخفيه بعد ثوانٍ. */
 private val BAR_MS = longArrayOf(500, 4_000)
 /** ما يأخذه شريطنا من أعلى شاشة كاملة، فلا يغطي أزرارها. */
@@ -144,6 +145,7 @@ private val EDGE_DP = 16..24
 private const val EDGE_WIDTH = .72f
 private const val TRAIL_MS = 6_000L
 private val RINGS = setOf(AudioAttributes.USAGE_ALARM, AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+private const val VOLUME_TRIES = 3
 /** أطول بقاء للستارة إن لم تظهر شاشتنا. */
 private const val COVER_MS = 1_500L
 
@@ -199,6 +201,8 @@ class Takeover : AccessibilityService() {
     private var popups by mutableStateOf<View?>(null)
     // هنا لا داخل Strip: نافذة الإشعار والجزيرة تبقى إن أُعيد بناء الشريط مع دوران الشاشة.
     private var island by mutableStateOf(false)
+    /** كم اتسعت الجزيرة، وهي في نافذة والشريط العلوي في أخرى. */
+    private val islandOpen = Animatable(0f)
     private var card by mutableStateOf(false)
     /** وقت آخر وصول قُبل لبطاقة. */
     private var passed by mutableLongStateOf(0L)
@@ -217,6 +221,8 @@ class Takeover : AccessibilityService() {
     private var trailTime = 0L
     private val edge by lazy { EdgePanel(harf, windows, ::addWindow) }
     private val bubbles by lazy { Bubbles(harf, windows, ::addWindow) }
+    private val volume by lazy { VolumeOver(harf, windows, ::addWindow) }
+    private val volumeRelay = VolumeRelay { main.post(::showVolume) }
     private val main = Handler(Looper.getMainLooper())
     private val replace = Runnable(::replaceRecents)
     private val lift = Runnable(::uncover)
@@ -279,6 +285,8 @@ class Takeover : AccessibilityService() {
         harf.vm.checkNotesAccess()
         edge.remove()
         bubbles.remove()
+        volume.remove()
+        Shell.giveVolume()
         main.removeCallbacksAndMessages(null)
         unregisterReceiver(screen)
         contentResolver.unregisterContentObserver(settings)
@@ -321,6 +329,7 @@ class Takeover : AccessibilityService() {
         hidePopups()
         edge.remove()
         bubbles.remove()
+        volume.remove()
         windows.removeViewImmediate(old)
         addStrip()
         dropBottom()
@@ -429,7 +438,7 @@ class Takeover : AccessibilityService() {
     }
 
     private fun uncover() {
-        cover?.let(windows::removeView)
+        cover?.let(windows::removeViewImmediate)
         cover = null
     }
 
@@ -504,7 +513,7 @@ class Takeover : AccessibilityService() {
 
     private fun openStage(shot: Deferred<ImageBitmap?>) {
         val backdrop = harf.vm.backdrop ?: return
-        val made = SwipeStage(this, backdrop.image.asAndroidBitmap()) { stage?.let(windows::removeView); stage = null }
+        val made = SwipeStage(this, backdrop.image.asAndroidBitmap()) { stage?.let(windows::removeViewImmediate); stage = null }
         if (!place(made, floating("harf swipe", LayoutParams.MATCH_PARENT, LayoutParams.FLAG_NOT_TOUCHABLE))) return
         stage = made
         // بلا صورة، كتطبيق بنك، يبقى التطبيق نفسه ظاهرًا وتعمل السحبة كما هي.
@@ -586,6 +595,12 @@ class Takeover : AccessibilityService() {
             if (!ourBar) overLight = null
         }
         LaunchedEffect(stops, ourBar, overLight == null) { guard() }
+        val ourVolume = stops && vm.options.volumeOverApps
+        LaunchedEffect(ourVolume) {
+            if (!ourVolume) Shell.giveVolume()
+            // بعد تحديث حرف قد تتأخر خدمته القديمة في ردها إلى النظام.
+            else repeat(VOLUME_TRIES) { if (Shell.takeVolume(volumeRelay).await()) return@LaunchedEffect; delay(AGAIN_MS) }
+        }
         // إذن الإعدادات قد يأتي مع Shizuku بعد أن بدأت الخدمة.
         LaunchedEffect(Shell.ready) { takePopups() }
         // في الرئيسية تعمل لوحتها، وعلى القفل تصل اللمسة إلى ما تحت الشريط. وفي الألعاب والفيديو تفتح لوحةُ النظام، فإن مُنعت بقي لنا طرف الشاشة وحده.
@@ -635,7 +650,7 @@ class Takeover : AccessibilityService() {
         AnimatedVisibility(barIsOurs && seen, enter = fadeIn(tween(160)), exit = ExitTransition.None) {
             val minute by rememberMinute()
             val ink by animateColorAsState(if (overLight == true) Color.Black else Color.White, tween(180), label = "bar ink")
-            CompositionLocalProvider(LocalBarIsOurs provides true) { StatusLine(vm, Notes.cards, minute, { ink }) }
+            CompositionLocalProvider(LocalBarIsOurs provides true) { StatusLine(vm, Notes.cards, minute, { ink }, Modifier.behind(islandOpen)) }
         }
 
         val live = Live.now
@@ -675,7 +690,7 @@ class Takeover : AccessibilityService() {
         }
         val show = (wanted || card) && !locked
         LaunchedEffect(show, popups == null) {
-            if (!show) { delay(LEAVE_MS); hidePopups() }
+            if (!show) { delay(WINDOW_LEAVE_MS); hidePopups() }
             else if (popups == null) popups = addWindow(floating("harf popups", (POPUPS_DP * resources.displayMetrics.density).toInt(), LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)) { view, params -> Popups(view, params, { island }, { card }) { card = it } }
         }
     }
@@ -710,7 +725,7 @@ class Takeover : AccessibilityService() {
         val tall = windows.maximumWindowMetrics.bounds.height() / resources.displayMetrics.density
         BackdropImage(backdrop, Modifier.graphicsLayer { alpha = 0f }.wrapContentHeight(Alignment.Top, unbounded = true).height(tall.dp).glassSource(glass), { Offset.Zero }) { 0f }
         // النافذة تفرض ارتفاعها على ما فيها مباشرة، فبلا wrapContentHeight تنزل الجزيرة إلى وسطها.
-        Island(vm, Modifier.wrapContentHeight(Alignment.Top).preferredFrameRate(FrameRateCategory.High), shown = island(), outside = outside, onBounds = { pill = it })
+        Island(vm, Modifier.wrapContentHeight(Alignment.Top).preferredFrameRate(FrameRateCategory.High), shown = island(), outside = outside, onBounds = { pill = it }, open = islandOpen)
         Box(Modifier.fillMaxWidth(), Alignment.TopCenter) {
             Banner(
                 vm, glass, quiet = false,
@@ -723,6 +738,11 @@ class Takeover : AccessibilityService() {
                 openShade(it.key)
             }
         }
+    }
+
+    private fun showVolume() {
+        if (running !== this || !getSystemService(PowerManager::class.java).isInteractive) return
+        volume.show(front) { floating("harf volume", LayoutParams.MATCH_PARENT, LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH) }
     }
 
     // ---- النوافذ

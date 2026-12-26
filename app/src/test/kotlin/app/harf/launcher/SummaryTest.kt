@@ -40,6 +40,16 @@ class SummaryTest {
         assertEquals(listOf("سارة: اتصلي بي" to 1, "إعلان" to null), lines.map { it.text to it.about })
     }
 
+    /** رسالة عميل فيها «عرض» أو «توصيل مجاني» يظنها النموذج إعلانًا بثقة أقل. */
+    @Test fun doubtfulAdKeepsItsWords() {
+        val notes = listOf(Brief("سارة", "اتصلي بي"), Brief("خالد", "هل عندكم توصيل مجاني لجدة؟"))
+        fun told(sure: Float) = summarize(notes, showCodes = true) { title, _ ->
+            if (title == "سارة") always(Notice.Request)("", "") else FloatArray(Notice.entries.size).also { it[Notice.Promo.ordinal] = sure; it[Notice.Personal.ordinal] = 1 - sure }
+        }.map { it.text }
+        assertEquals(listOf("سارة: اتصلي بي", "خالد: هل عندكم توصيل مجاني لجدة؟"), told(.85f))
+        assertEquals(listOf("سارة: اتصلي بي", "إعلان"), told(.95f))
+    }
+
     @Test fun lockedScreenShowsNoCodes() {
         val long = Regex("\\p{Nd}(?:[ -]?\\p{Nd}){3,}")
         for ((notes) in groups) for (line in linesOf(notes, showCodes = false)) assertFalse(line, long.containsMatchIn(line))

@@ -14,12 +14,22 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
+import android.os.IInterface
 import android.os.Looper
 import android.os.RemoteException
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import java.lang.reflect.InvocationTargetException
 import kotlin.system.exitProcess
+
+/** أطول ما تُنتظر لوحة النظام حتى تُفتح أو تُغلق، وكم بين سؤالين عنها. */
+private const val SHADE_MS = 3_000L
+private const val SHADE_LOOK_MS = 40L
+
+/** جدولا إعدادي «راحة العينين» و«خفت إضافي» واسماهما. */
+private val EYES_AT = if (samsung) arrayOf("system", "blue_light_filter") else arrayOf("secure", "night_display_activated")
+private val DIM_AT = arrayOf("secure", "reduce_bright_colors_activated")
 
 /** يكفي لوصول الصورة إلى حرف قبل ترك نسختها هنا. */
 private const val HANDOVER_MS = 5_000L
@@ -39,6 +49,15 @@ private const val SEEK_LOOK_MS = 500L
 class ShellService : IShell.Stub() {
     private val main = Handler(Looper.getMainLooper())
     private val tasks by lazy { Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)!! }
+
+    // إن توقف Shizuku أنهاها مباشرة بلا [destroy].
+    init { Runtime.getRuntime().addShutdownHook(Thread(::giveVolume)) }
+
+    /** خدمة نظام لا يعرضها أندرويد للتطبيقات. */
+    private fun hidden(name: String, type: String) =
+        asInterface(Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, name) as IBinder, type)
+    private fun asInterface(binder: IBinder, type: String): Any =
+        Class.forName("$type\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, binder)
 
     override fun destroy() {
         restorePower()
@@ -87,25 +106,68 @@ class ShellService : IShell.Stub() {
     /** يجهّز كود التطبيق كاملًا للمعالج، ولا يفعل شيئًا إن كان مجهّزًا. */
     override fun speedUp(packageName: String) { run("cmd", "package", "compile", "-m", "speed-profile", packageName) }
 
-    private val statusBar by lazy {
-        val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "statusbar")
-        Class.forName("com.android.internal.statusbar.IStatusBarService\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, binder)!!
-    }
+    private val statusBar by lazy { hidden("statusbar", "com.android.internal.statusbar.IStatusBarService") }
     /** المنع مربوط بهذا، فيلغيه النظام وحده إن انتهت هذه العملية. */
     private val blockToken = Binder()
     private var blockOwner: IBinder? = null
+    private var blocking = 0
 
+    @Synchronized
     override fun block(owner: IBinder, what: Int): Boolean = try {
         if (blockOwner == null) {
             // اختفى حرف، ولو بحذفه: يعود كل شيء إلى النظام.
-            owner.linkToDeath({ block(owner, 0); blockOwner = null; restorePopups() }, 0)
+            owner.linkToDeath({ block(owner, 0); blockOwner = null; restorePopups(); giveVolume() }, 0)
             blockOwner = owner
         }
-        statusBar.call("disable", what and (SYSTEM_SHADE or SYSTEM_GESTURES or SYSTEM_MARKS), blockToken, "com.android.shell")
+        stop(what and (SYSTEM_SHADE or SYSTEM_GESTURES or SYSTEM_MARKS))
+        blocking = what
         true
     } catch (e: Exception) { // دالة مخفية كما في [picture]، أو حرف اختفى قبل أن يُربط به المنع.
         Log.w("harf", "not blocked", e)
         false
+    }
+
+    private fun stop(what: Int) { statusBar.call("disable", what, blockToken, "com.android.shell") }
+
+    override fun tiles() = tilesIn(run("settings", "get", "secure", "sysui_qs_tiles"), run("dumpsys", "activity", "service", "com.android.systemui/.SystemUIService", "QSTileHost"))
+
+    override fun lit() = buildList {
+        fun lit(where: Array<String>) = run("cmd", "settings", "get", *where).trim() == "1"
+        if (lit(EYES_AT)) add(Toggle.Eyes.name)
+        if (lit(DIM_AT)) add(Toggle.Dim.name)
+        if (tried(false) { shares() }) add(Toggle.Hotspot.name)
+    }
+
+    /**
+     * ضغطة الزر الخامل تنتظر حتى تُفتح لوحة النظام (`TileLifecycleManager.onClick`)، وقد تُفتح بعد ساعة. فتُفتح هنا وتُغلق بعدها، ويكمل النظام ربطه.
+     * [Synchronized] مع [block]: إن اختفى حرف في هذه اللحظة رُفع المنع بعدها لا قبلها.
+     */
+    @Synchronized
+    override fun pressTile(component: String, idle: Boolean): Boolean = try {
+        run("cmd", "statusbar", "click-tile", component)
+        if (idle) {
+            if (blocking and SYSTEM_SHADE != 0) stop(blocking and SYSTEM_SHADE.inv())
+            try {
+                run("cmd", "statusbar", "expand-settings")
+                shadeIs(open = true)
+                // إغلاق يسبق فتحها يضيع، فتبقى مفتوحة فوق كل شيء.
+                for (attempt in 1..3) { run("cmd", "statusbar", "collapse"); if (shadeIs(open = false)) break }
+            } finally { if (blocking and SYSTEM_SHADE != 0) stop(blocking) }
+        }
+        true
+    } catch (e: Exception) { // دالة مخفية كما في [picture].
+        Log.w("harf", "tile not pressed", e)
+        false
+    }
+
+    /** ينتظر حتى تصير لوحة النظام كما في [open]، وتُعرف من النافذة التي بيدها اللمس. false إن طال ذلك. */
+    private fun shadeIs(open: Boolean): Boolean {
+        val end = SystemClock.uptimeMillis() + SHADE_MS
+        while (("NotificationShade" in run("dumpsys", "window", "displays").substringAfter("mCurrentFocus=", "").substringBefore('\n')) != open) {
+            if (SystemClock.uptimeMillis() > end) return false
+            Thread.sleep(SHADE_LOOK_MS)
+        }
+        return true
     }
 
     /** [block] يعيد true إن لم يعترض النظام، وهذا ما فعله حقًا. */
@@ -151,6 +213,9 @@ class ShellService : IShell.Stub() {
     /** أوامر النظام نفسه للشبكات، ولا يسمح أندرويد بها لتطبيق عادي. */
     override fun turn(toggle: String, on: Boolean): Boolean {
         val command = when (toggle) {
+            Toggle.Hotspot.name -> return tried(false) { share(on) }
+            Toggle.Eyes.name -> arrayOf("cmd", "settings", "put", *EYES_AT, if (on) "1" else "0")
+            Toggle.Dim.name -> arrayOf("cmd", "settings", "put", *DIM_AT, if (on) "1" else "0")
             Toggle.Wifi.name -> arrayOf("cmd", "wifi", "set-wifi-enabled", if (on) "enabled" else "disabled")
             Toggle.Data.name -> arrayOf("cmd", "phone", "data", if (on) "enable" else "disable")
             Toggle.Bluetooth.name -> arrayOf("cmd", "bluetooth_manager", if (on) "enable" else "disable")
@@ -163,6 +228,8 @@ class ShellService : IShell.Stub() {
         }
         val process = ProcessBuilder(*command).redirectErrorStream(true).start()
         val said = process.inputStream.bufferedReader().readText()
+        // مفتاح سامسونج نفسه يكتب الإعداد ثم يخبر خدمته (`BlueLightFilterTile.setMode`).
+        if (toggle == Toggle.Eyes.name && samsung) run("am", "startservice", "-n", "com.samsung.android.bluelightfilter/.BlueLightFilterService", "--ei", "BLUE_LIGHT_FILTER_SERVICE_TYPE", if (on) "21" else "22")
         return (process.waitFor() == 0).also { if (!it) Log.w("harf", "${command.joinToString(" ")}: $said") }
     }
 
@@ -211,10 +278,7 @@ class ShellService : IShell.Stub() {
         false
     }
 
-    private val phone by lazy {
-        val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "phone")
-        Class.forName("com.android.internal.telephony.ITelephony\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, binder)
-    }
+    private val phone by lazy { hidden("phone", "com.android.internal.telephony.ITelephony") }
 
     /** دوال مخفية كما في [picture]. */
     private fun <T> phoned(refused: T, what: Any.() -> T): T = try {
@@ -249,6 +313,41 @@ class ShellService : IShell.Stub() {
         val (sub, allowed) = cut ?: return
         cut = null
         allow(sub, allowed)
+    }
+
+    private val audio by lazy { hidden("audio", "android.media.IAudioService") }
+    private fun volumePanel() = (audio.call("getVolumeController") as IInterface?)?.asBinder()?.takeIf { it.isBinderAlive }
+    private var relay: IBinder? = null
+    private var systemVolume: IBinder? = null
+
+    @Synchronized
+    override fun takeVolume(relay: IBinder, system: IBinder?): IBinder? = try {
+        val called = Class.forName("$VOLUME_PANEL\$Stub").getMethod("getDefaultTransactionName", Int::class.java).invoke(null, VOLUME_CALL)
+        val now = volumePanel()
+        // بلا لوحة تُعاد له لا يُؤخذ منه شيء.
+        (if (now == relay) system else now)?.takeIf { called == "volumeChanged" }?.also {
+            systemVolume = it
+            this.relay = relay
+            val ours = asInterface(relay, VOLUME_PANEL)
+            audio.call("setVolumeController", ours)
+            // ما دامت اللوحة في علمه مخفية يعدّ كل ضغطة طلبًا لإظهارها، ولا يغيّر الصوت.
+            audio.call("notifyVolumeControllerVisible", ours, true)
+        }
+    } catch (e: Exception) { // دوال مخفية كما في [picture].
+        Log.w("harf", "volume not taken", e)
+        null
+    }
+
+    @Synchronized
+    override fun giveVolume() {
+        val system = systemVolume ?: return
+        systemVolume = null
+        try {
+            // قد تكون خدمة حرف الجديدة أخذتها، أو سجّلت واجهة النظام لوحة جديدة بعد تعطلها.
+            if (volumePanel().let { it == null || it == relay }) audio.call("setVolumeController", asInterface(system, VOLUME_PANEL))
+        } catch (e: Exception) {
+            Log.w("harf", "volume not returned", e)
+        }
     }
 
     override fun turnOff(restart: Boolean) { run("svc", "power", if (restart) "reboot" else "shutdown") }

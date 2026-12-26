@@ -11,13 +11,19 @@ import android.content.ContextWrapper
 import android.net.wifi.SupplicantState
 import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiManager
+import android.os.IBinder
 import android.os.Process
 import java.lang.reflect.Proxy
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
+import java.util.function.Supplier
 
 /** ما ينتظره طلب الاتصال حتى يقول النظام إنه قبله أو رفضه. */
 private const val ANSWER_MS = 3_000L
+private const val SHARE_MS = 8_000L
+/** `TetheringManager.TETHERING_WIFI` */
+private const val TETHERING_WIFI = 0
 
 /** الصدفة في هذه العملية رقمها، والنظام يرفض من يناديه باسم حزمة ليست لرقمه. */
 private const val SHELL_NAME = "com.android.shell"
@@ -92,6 +98,21 @@ class ShellNets {
     fun leave(ssid: String): Boolean {
         wifi.call("disableEphemeralNetwork", ssid)
         return wifi.disconnect()
+    }
+
+    fun shares() = wifi.call("isWifiApEnabled") == true
+
+    /** نقطة الاتصال كما يشغّلها مفتاح النظام، باسمها وكلمتها المحفوظين. */
+    fun share(on: Boolean): Boolean {
+        val service = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "tethering") as IBinder
+        val manager = Class.forName("android.net.TetheringManager")
+        val tethering = manager.getDeclaredConstructor(Context::class.java, Supplier::class.java).apply { isAccessible = true }.newInstance(context, Supplier { service })
+        if (!on) { manager.getMethod("stopTethering", Int::class.java).invoke(tethering, TETHERING_WIFI); return true }
+        val answer = CompletableFuture<Boolean>()
+        val type = Class.forName("android.net.TetheringManager\$StartTetheringCallback")
+        val listener = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, _ -> answer.complete(method.name == "onTetheringStarted"); null }
+        manager.getMethod("startTethering", Int::class.java, Executor::class.java, type).invoke(tethering, TETHERING_WIFI, Executor(Runnable::run), listener)
+        return answer.completeOnTimeout(false, SHARE_MS, TimeUnit.MILLISECONDS).get()
     }
 
     private val bluetooth: BluetoothAdapter by lazy {

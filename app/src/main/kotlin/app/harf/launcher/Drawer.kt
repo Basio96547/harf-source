@@ -2,7 +2,6 @@ package app.harf.launcher
 
 import android.view.HapticFeedbackConstants
 import android.view.View
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animate
@@ -18,6 +17,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,13 +25,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -39,11 +39,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.tappableElementIgnoringVisibility
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -59,7 +57,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,9 +73,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -83,17 +80,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
@@ -104,26 +96,21 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-/** يقف فهرس الحروف في الهامش بين آخر عمود وحافة الشاشة، فتبقى الأعمدة حيث هي في الرئيسية. */
-private val INDEX = 18.dp
 private val FIELD = 56.dp
+/** ما يبقى من تطبيقات الحروف الأخرى حين تختار حرفًا. */
+private const val UNLIT = .2f
 private const val FOLDER = "مجلد"
 /** مدة الوقوف بين تطبيقين حتى يتزحزحا، فلا يهرب من يُراد وضعه في مجلد. */
 private const val MAKE_ROOM_MS = 320L
@@ -139,20 +126,8 @@ fun drawerIcon(width: Dp, vm: LauncherViewModel): Dp {
 /** اللوحة النازلة تُسحب لأسفل لتُفتح، والدرج عكسها. */
 private fun PanelState.pullUp(dy: Float) = -drag(-dy)
 
-private fun PanelState.fromBelow() = object : NestedScrollConnection {
-    override fun onPreScroll(available: Offset, source: NestedScrollSource) =
-        if (source == NestedScrollSource.UserInput && open < 1f) Offset(0f, pullUp(available.y)) else Offset.Zero
-
-    /** القائمة تتمرر أولًا، وما زاد عند أولها ينزل بالدرج. */
-    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
-        if (source == NestedScrollSource.UserInput && available.y > 0) Offset(0f, pullUp(available.y)) else Offset.Zero
-
-    override suspend fun onPreFling(available: Velocity): Velocity {
-        if (open == 1f) return Velocity.Zero
-        release(-available.y)
-        return available
-    }
-}
+/** القائمة تتمرر أولًا، وما زاد عند أولها ينزل بالدرج. */
+private fun PanelState.fromBelow() = ListEdge({ open < 1f }, { it > 0 }, ::pullUp) { release(-it) }
 
 /** تطبيق أو مجلد محمول بالإصبع، و[at] مركزه في الشاشة. */
 private class Carry(val spot: DrawerSpot, start: Offset) {
@@ -162,46 +137,75 @@ private class Carry(val spot: DrawerSpot, start: Offset) {
     var into by mutableStateOf<DrawerCell?>(null)
 }
 
-/** درج كل التطبيقات والبحث، يصعد من أسفل الشاشة مع الإصبع. [search] يفتح لوحة المفاتيح فورًا. */
+/** حرف اخترته من [Letters]: تطبيقاته تبقى وغيرها يخفت، حتى تمرر القائمة أو تضغط فراغًا. */
+private class Spelling {
+    var letter by mutableStateOf<Char?>(null)
+    /** «ترتيبي» يُعرض أبجديًا ما دام هذا، ثم يعود إلى [place]. */
+    var open by mutableStateOf(false)
+    var place = 0 to 0
+}
+
+/** درج كل التطبيقات، يصعد من أسفل الشاشة مع الإصبع. وحروفه في أسفله تقود إلى أي تطبيق بلا كتابة. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Drawer(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, search: Boolean) {
-    val view = LocalView.current
+fun Drawer(vm: LauncherViewModel, glass: GlassSource, panel: PanelState) {
+    val density = LocalDensity.current
     val focus = LocalFocusManager.current
-    val field = remember { FocusRequester() }
-    val all = rememberLazyGridState()
-    val results = rememberLazyGridState()
-    var typed by remember { mutableStateOf("") }
+    val grid = rememberLazyGridState()
     var menu by remember { mutableStateOf<Menu?>(null) }
     var folder by remember { mutableStateOf<DrawerOpened?>(null) }
-    val apps = vm.shownApps
-    val names = remember(apps) { NameSearch(apps) { it.label } }
-    LaunchedEffect(names) { withContext(Dispatchers.Default) { names.prepare() } }
-    val found = remember(typed, names) { if (typed.isBlank()) null else names.find(typed) }
+    val spelling = remember { Spelling() }
     val connection = remember(panel) { panel.fromBelow() }
-    val icon = drawerIcon(with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }, vm)
-    // حقل البحث والقائمة والمجلد تكسر الأيقونات التي تحتها، لا الخلفية وحدها.
-    val under = rememberGlassSource(glass.backdrop(), glass.tilt) { listOf(panel.open, all.layoutInfo, results.layoutInfo, folder?.open?.value) }
-    /** ارتفاع حقل البحث وما تحته، ومنه لوحة المفاتيح. */
+    val columns = vm.options.columns
+    val icon = drawerIcon(with(density) { LocalWindowInfo.current.containerSize.width.toDp() }, vm)
+    val next = rememberNext(vm, columns)
+    val apps = vm.shownApps
+    val sections = remember(apps) { apps.groupBy { it.section }.toList() }
+    // الحروف والقائمة والمجلد تكسر الأيقونات التي تحتها، لا الخلفية وحدها.
+    val under = rememberGlassSource(glass.backdrop(), glass.tilt) { listOf(panel.open, grid.layoutInfo, folder?.open?.value, spelling.letter) }
+    /** ارتفاع سطح الحروف وما تحته. */
     var bar by remember { mutableIntStateOf(0) }
-    val room = with(LocalDensity.current) { bar.toDp() } + 12.dp
-    /** مكان أول نتيجة، لينمو التطبيق منه حين يُفتح من لوحة المفاتيح. */
-    val first = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val room = with(density) { bar.toDp() } + 12.dp
 
     fun openMenu(entry: AppEntry, from: Rect, inFolder: Boolean = false) {
         menu = Menu(from) { DrawerItems(vm, entry, inFolder) }
     }
-    // أنزله الإصبع كله فاختفى قبل أن يرفعه: المرة القادمة يُفتح كأنه جديد.
-    DisposableEffect(panel) { onDispose { if (panel.open == 0f) panel.shut() } }
-    BackHandler { if (typed.isEmpty()) panel.settle(false) else { typed = ""; focus.clearFocus() } }
-    // لوحة المفاتيح بعد أن يصعد الدرج، لا مع أول حركة للإصبع قد يرجع عنها.
-    LaunchedEffect(search) {
-        if (search) {
-            snapshotFlow { panel.open > .5f }.first { it }
-            field.requestFocus()
+    fun unspell() {
+        spelling.letter = null
+        if (!spelling.open) return
+        spelling.open = false
+        if (vm.options.drawerSort == DrawerSort.Custom) grid.requestScrollToItem(spelling.place.first, spelling.place.second)
+    }
+    fun spell(letter: Char) {
+        if (!spelling.open) spelling.place = grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset
+        spelling.open = true
+        spelling.letter = letter
+        val at = sections.indexOfFirst { it.first == letter }
+        if (at < 0) return
+        // المقترحة ثم الترتيب، وقبل كل حرف عنوانه.
+        val start = (if (next.isEmpty()) 0 else 1) + 1 + sections.take(at).sumOf { it.second.size + 1 }
+        // في ثلث الشاشة الأوسط، أقرب إلى الإبهام، إلا حرفًا تطبيقاته أكثر من أن تتسع تحته.
+        val lines = (sections[at].second.size + columns - 1) / columns
+        val tall = with(density) { (cellHeight(icon, vm.options.showNames) * lines + room + 48.dp).toPx() }
+        val high = grid.layoutInfo.viewportSize.height
+        grid.requestScrollToItem(start, -(high - tall).coerceIn(0f, high * .3f).toInt())
+    }
+    // التمرير يعيد الأبجدي كما كان، فيغلق الرجوع بعده الدرج. و«ترتيبي» يبقى أبجديًا حتى الرجوع، لأن تبديله تحت الإصبع يضيع مكانها.
+    LaunchedEffect(grid) {
+        grid.interactionSource.interactions.collect {
+            if (it !is DragInteraction.Start) return@collect
+            spelling.letter = null
+            if (vm.options.drawerSort != DrawerSort.Custom) spelling.open = false
         }
     }
-    // تنزل لوحة المفاتيح مع أول نزول الدرج.
+    // أنزله الإصبع كله فاختفى قبل أن يرفعه: المرة القادمة يُفتح كأنه جديد.
+    DisposableEffect(panel) { onDispose { if (panel.open == 0f) panel.shut() } }
+    BackLean(
+        lean = { if (!spelling.open) panel.lean(it) },
+        stay = { if (!spelling.open) panel.settle(true) },
+        back = { if (spelling.open) unspell() else panel.settle(false) },
+    )
+    // تنزل لوحة المفاتيح، إن كان اسم مجلد يُكتب، مع أول نزول الدرج.
     LaunchedEffect(panel) { snapshotFlow { panel.open < .9f }.collect { if (it) focus.clearFocus() } }
 
     fun Modifier.rise() = graphicsLayer {
@@ -213,8 +217,8 @@ fun Drawer(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, search:
     Box(
         Modifier
             .fillMaxSize()
-            .pointerInput(focus) { detectTapGestures { focus.clearFocus() } }
-            // ما لا يتمرر، كحقل البحث، ينزل بالدرج أيضًا.
+            .pointerInput(Unit) { detectTapGestures { focus.clearFocus(); unspell() } }
+            // ما لا يتمرر ينزل بالدرج أيضًا.
             .draggable(rememberDraggableState { panel.pullUp(it) }, Orientation.Vertical, onDragStopped = { panel.release(-it) })
             .nestedScroll(connection),
     ) {
@@ -230,39 +234,64 @@ fun Drawer(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, search:
                 }
                 .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility),
         ) {
-            if (found == null) AllApps(vm, glass, all, icon, room, { entry, from -> openMenu(entry, from) }, onLift = { menu = null }) { id, from -> focus.clearFocus(); folder = DrawerOpened(id, from) }
-            else LazyVerticalGrid(
-                GridCells.Fixed(vm.options.columns),
-                Modifier.fillMaxSize(),
-                results,
-                contentPadding = PaddingValues(start = SIDE, end = SIDE, top = 8.dp, bottom = room),
-                // النتائج القليلة قريبة من الإبهام، فوق حقل البحث.
-                verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Bottom),
-            ) {
-                if (found.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                    val ink = rememberGlassInk(glass)
-                    Text("لا يوجد تطبيق بهذا الاسم", Modifier.fillMaxWidth().padding(24.dp).inked(ink), color = ink.color, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-                }
-                items(found, key = { it.key }) { entry ->
-                    DrawerApp(vm, entry, icon, glass, (if (entry === found.first()) Modifier.onPlaced { first[0] = it } else Modifier).animateItem()) { openMenu(entry, it) }
-                }
-            }
+            AllApps(vm, glass, grid, icon, room, next, sections, spelling, ::unspell, { entry, from -> openMenu(entry, from) }, onLift = { menu = null }) { id, from -> focus.clearFocus(); folder = DrawerOpened(id, from) }
         }
-        SearchField(
-            typed, { typed = it }, under, field,
-            Modifier
-                .align(Alignment.BottomCenter)
-                .onSizeChanged { bar = it.height }
-                .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.tappableElementIgnoringVisibility).only(WindowInsetsSides.Bottom))
-                .rise(),
-        ) {
-            found?.firstOrNull()?.let { entry ->
-                focus.clearFocus()
-                vm.launch(entry, view, first[0]?.takeIf { it.isAttached }?.boundsInWindow()?.iconIn(icon, vm, view) ?: Rect.Zero)
+        if (sections.size > 1) {
+            val ink = rememberGlassInk(under)
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { bar = it.height }
+                    .windowInsetsPadding(WindowInsets.tappableElementIgnoringVisibility.only(WindowInsetsSides.Bottom))
+                    .rise()
+                    .padding(start = SIDE, end = SIDE, bottom = DOCK_BOTTOM)
+                    .fillMaxWidth()
+                    .heightIn(min = FIELD)
+                    .glass(under, FIELD / 2, ink, READ, calm = .3f)
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                Alignment.Center,
+            ) {
+                var at by remember { mutableFloatStateOf(0f) }
+                Column {
+                    Letters(remember(sections) { sections.map { it.first } }, ink, picked = spelling::letter, bubble = under, onAt = { at = it }, onPick = ::spell)
+                    LettersLine(ink, panel, spelling.letter != null) { at }
+                }
             }
         }
         folder?.let { OpenedFolder(vm, under, it, icon, { entry, from -> openMenu(entry, from, inFolder = true) }) { folder = null } }
         GlassMenu(under, menu) { menu = null }
+    }
+}
+
+/** سطر تحت الحروف، يُكتب من اليمين مع صعود الدرج. ومع حرف مختار يخفت كالحروف إلا ما تحته، ووسطه [at]. */
+@Composable
+private fun LettersLine(ink: GlassInk, panel: PanelState, picked: Boolean, at: () -> Float) {
+    val lit = animateFloatAsState(if (picked) 1f else 0f, spring(stiffness = 420f), label = "lit")
+    val slide = animateFloatAsState(at(), spring(dampingRatio = .8f, stiffness = 700f), label = "slide")
+    Spacer(
+        Modifier.fillMaxWidth().height(10.dp).drawBehind {
+            val thick = 4.dp.toPx()
+            val top = (size.height - thick) / 2
+            val half = 11.dp.toPx() * lit.value / size.width
+            val middle = 1 - slide.value / size.width
+            val line = Line(Offset(size.width, top), Offset(0f, top), thick).cut(0f, smooth((panel.open - .5f) / .45f))
+            write(line, ink.color.copy(alpha = 1 - .6f * lit.value), ink.color, middle - half, middle + half)
+        },
+    )
+}
+
+/** ما ليس من أي حرف. */
+@Composable
+private fun Modifier.unlit(spelling: Spelling) = lit(spelling, ' ')
+
+/** تطبيقات الحرف المختار تبقى كما هي، وغيرها يخفت. */
+@Composable
+private fun Modifier.lit(spelling: Spelling, section: Char): Modifier {
+    val on by remember(spelling, section) { derivedStateOf { spelling.letter.let { it == null || it == section } } }
+    val light = animateFloatAsState(if (on) 1f else UNLIT, spring(stiffness = 700f), label = "lit")
+    return graphicsLayer {
+        alpha = light.value
+        compositingStrategy = CompositingStrategy.ModulateAlpha
     }
 }
 
@@ -316,16 +345,23 @@ private fun DrawerApp(vm: LauncherViewModel, entry: AppEntry, icon: Dp, glass: G
 }
 
 @Composable
-private fun AllApps(vm: LauncherViewModel, glass: GlassSource, grid: LazyGridState, icon: Dp, room: Dp, onMenu: (AppEntry, Rect) -> Unit, onLift: () -> Unit, onFolder: (String, Rect) -> Unit) {
-    val view = LocalView.current
+private fun AllApps(
+    vm: LauncherViewModel,
+    glass: GlassSource,
+    grid: LazyGridState,
+    icon: Dp,
+    room: Dp,
+    next: List<AppEntry>,
+    sections: List<Pair<Char, List<AppEntry>>>,
+    spelling: Spelling,
+    onSpelled: () -> Unit,
+    onMenu: (AppEntry, Rect) -> Unit,
+    onLift: () -> Unit,
+    onFolder: (String, Rect) -> Unit,
+) {
     val columns = vm.options.columns
-    val custom = vm.options.drawerSort == DrawerSort.Custom
+    val custom = vm.options.drawerSort == DrawerSort.Custom && !spelling.open
     val apps = vm.shownApps
-    val next = rememberNext(vm, columns)
-    val sections = remember(apps) { apps.groupBy { it.section }.toList() }
-    // المقترحة ثم الترتيب، وقبل كل حرف عنوانه.
-    val top = (if (next.isEmpty()) 0 else 1) + 1
-    val starts = remember(sections, top) { sections.runningFold(top) { at, (_, of) -> at + 1 + of.size } }
     val byKey = remember(apps) { apps.associateBy { it.key } }
     val spots = remember(vm.drawerOrder.spots, vm.apps, byKey) { vm.savedOrder().only(byKey.keys) }
     var carry by remember { mutableStateOf<Carry?>(null) }
@@ -340,12 +376,12 @@ private fun AllApps(vm: LauncherViewModel, glass: GlassSource, grid: LazyGridSta
         carry?.into?.let { JoinPlate(it, icon, glass) }
         LazyVerticalGrid(
             GridCells.Fixed(columns),
-            Modifier.fillMaxSize().then(if (custom) Modifier.arranging(vm, grid, icon, { carry }, { carry = it; if (it != null) onLift() }, onMenu) else Modifier),
+            Modifier.fillMaxSize().fadesAtTop { grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset }.then(if (custom) Modifier.arranging(vm, grid, icon, { carry }, { carry = it; if (it != null) onLift() }, onMenu) else Modifier),
             grid,
             contentPadding = PaddingValues(start = SIDE, end = SIDE, top = 8.dp, bottom = room),
         ) {
-            if (next.isNotEmpty()) item("next", { GridItemSpan(maxLineSpan) }) { Suggested(vm, next, columns, icon, glass, onMenu) }
-            item("sort", { GridItemSpan(maxLineSpan) }) { Sort(vm, glass, wide) }
+            if (next.isNotEmpty()) item("next", { GridItemSpan(maxLineSpan) }) { Suggested(vm, next, columns, icon, glass, Modifier.unlit(spelling), onMenu) }
+            item("sort", { GridItemSpan(maxLineSpan) }) { Sort(vm, glass, if (custom) DrawerSort.Custom else DrawerSort.Name, wide.unlit(spelling)) { vm.options.drawerSort = it; onSpelled() } }
             if (custom) items(spots, key = { it.id }) { spot ->
                 val moving = Modifier
                     .animateItem(fadeInSpec = spring(stiffness = 400f), placementSpec = spring(.8f, 400f), fadeOutSpec = spring(stiffness = 400f))
@@ -356,126 +392,50 @@ private fun AllApps(vm: LauncherViewModel, glass: GlassSource, grid: LazyGridSta
             } else for ((letter, of) in sections) {
                 item("letter $letter", { GridItemSpan(maxLineSpan) }) {
                     val ink = rememberGlassInk(glass)
-                    Text(letter.shown, wide.padding(start = 14.dp, top = 10.dp).inked(ink), color = ink.color, style = MaterialTheme.typography.labelLarge)
+                    Text(letter.shown, wide.lit(spelling, letter).padding(start = 14.dp, top = 10.dp).inked(ink), color = ink.color, style = MaterialTheme.typography.labelLarge)
                 }
-                items(of, key = { it.key }) { entry -> DrawerApp(vm, entry, icon, glass, Modifier.animateItem()) { onMenu(entry, it) } }
+                items(of, key = { it.key }) { entry -> DrawerApp(vm, entry, icon, glass, Modifier.animateItem().lit(spelling, letter)) { onMenu(entry, it) } }
             }
-        }
-        if (!custom) LetterIndex(
-            sections.map { it.first.shown }, glass,
-            Modifier.align(Alignment.CenterEnd).padding(top = 8.dp, bottom = room),
-        ) { i ->
-            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            grid.requestScrollToItem(starts[i])
         }
         carry?.let { Carried(vm, it, byKey, icon, glass) }
     }
 }
 
-/** ألف القاموس تُكتب بهمزتها. */
-private val Char.shown get() = if (this == 'ا') "أ" else "$this"
-
 /** ترتيبه المحفوظ وفيه كل التطبيقات، حتى المخفي منها. */
 private fun LauncherViewModel.savedOrder() = drawerOrder.spots.withNew(apps.orEmpty().map { it.key })
 
 @Composable
-private fun Suggested(vm: LauncherViewModel, next: List<AppEntry>, columns: Int, icon: Dp, glass: GlassSource, onMenu: (AppEntry, Rect) -> Unit) = Row(
-    Modifier.padding(bottom = 8.dp).fillMaxWidth().semantics { contentDescription = "مقترحة" }.glass(glass, DOCK_CORNER).padding(top = 10.dp, bottom = 4.dp),
+private fun Suggested(vm: LauncherViewModel, next: List<AppEntry>, columns: Int, icon: Dp, glass: GlassSource, modifier: Modifier, onMenu: (AppEntry, Rect) -> Unit) = Row(
+    modifier.padding(bottom = 8.dp).fillMaxWidth().semantics { contentDescription = "مقترحة" }.glass(glass, DOCK_CORNER).padding(top = 10.dp, bottom = 4.dp),
 ) {
     for (entry in next) DrawerApp(vm, entry, icon, glass, Modifier.weight(1f)) { onMenu(entry, it) }
     if (next.size < columns) Box(Modifier.weight((columns - next.size).toFloat()))
 }
 
 @Composable
-private fun Sort(vm: LauncherViewModel, glass: GlassSource, modifier: Modifier) = Row(
+private fun Sort(vm: LauncherViewModel, glass: GlassSource, now: DrawerSort, modifier: Modifier, onChoose: (DrawerSort) -> Unit) = Row(
     modifier.padding(horizontal = 8.dp).heightIn(min = 44.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
 ) {
     val ink = rememberGlassInk(glass)
     Row(Modifier.glass(glass, 20.dp, ink)) {
         for (sort in DrawerSort.entries) {
-            val chosen = vm.options.drawerSort == sort
+            val chosen = now == sort
             val fill = animateFloatAsState(if (chosen) 1f else 0f, spring(dampingRatio = .8f, stiffness = 420f), label = "sort")
             Text(
                 sort.label,
                 Modifier
                     .drawBehind { drawRoundRect(ink.color, cornerRadius = CornerRadius(size.height / 2), alpha = fill.value.coerceIn(0f, 1f)) }
                     .clip(CircleShape)
-                    .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.RadioButton) { vm.options.drawerSort = sort }
+                    .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.RadioButton) { onChoose(sort) }
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 color = if (chosen) if (ink.dark) Color.White else NIGHT else ink.color,
                 style = MaterialTheme.typography.labelMedium,
             )
         }
     }
-    if (vm.options.drawerSort == DrawerSort.Custom && vm.drawerOrder.spots.isEmpty()) {
+    if (now == DrawerSort.Custom && vm.drawerOrder.spots.isEmpty()) {
         val hint = rememberGlassInk(glass)
         Text("اسحب تطبيقًا لترتيبه، أو فوق آخر لمجلد", Modifier.inked(hint), color = hint.color, style = MaterialTheme.typography.labelMedium)
-    }
-}
-
-/** حروف الأقسام على الحافة: الإصبع يمر عليها فتقفز القائمة إلى الحرف، ويظهر كبيرًا بجانبه. */
-@Composable
-private fun LetterIndex(letters: List<String>, glass: GlassSource, modifier: Modifier, onLetter: (Int) -> Unit) {
-    var at by remember { mutableStateOf<Int?>(null) }
-    var tall by remember { mutableIntStateOf(1) }
-    val count = letters.size
-    val pick by rememberUpdatedState(onLetter)
-    if (count < 2) return
-    Box(modifier) {
-        Column(
-            Modifier
-                .align(Alignment.TopEnd)
-                .width(INDEX)
-                .onSizeChanged { tall = it.height.coerceAtLeast(1) }
-                .pointerInput(count) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        fun touch(y: Float) {
-                            val now = (y / tall * count).toInt().coerceIn(0, count - 1)
-                            if (now != at) { at = now; pick(now) }
-                        }
-                        touch(down.position.y)
-                        down.consume()
-                        try {
-                            do {
-                                val event = awaitPointerEvent()
-                                event.changes.forEach { it.consume() }
-                                event.changes.find { it.id == down.id }?.let { touch(it.position.y) }
-                            } while (event.changes.any { it.pressed })
-                        } finally {
-                            at = null
-                        }
-                    }
-                },
-        ) {
-            for ((i, letter) in letters.withIndex()) {
-                val ink = rememberGlassInk(glass)
-                Box(Modifier.weight(1f, fill = false).heightIn(max = 19.dp).fillMaxWidth().inked(ink).semantics { onClick(letter) { pick(i); true } }, contentAlignment = Alignment.Center) {
-                    Text(letter, Modifier.wrapContentHeight(unbounded = true), color = ink.color, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                }
-            }
-        }
-        val grow by animateFloatAsState(if (at != null) 1f else 0f, spring(dampingRatio = .7f, stiffness = 480f), label = "bubble")
-        var last by remember { mutableIntStateOf(0) }
-        at?.let { last = it }
-        if (grow > .01f) {
-            val ink = rememberGlassInk(glass)
-            val slide by animateFloatAsState((last + .5f) / count, spring(dampingRatio = .8f, stiffness = 700f), label = "slide")
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = -INDEX - 34.dp) // خارج الإصبع.
-                    .graphicsLayer {
-                        translationY = slide * tall - size.height / 2
-                        scaleX = grow
-                        scaleY = grow
-                        transformOrigin = TransformOrigin(0f, .5f)
-                    }
-                    .size(58.dp)
-                    .glass(glass, 29.dp, ink),
-                contentAlignment = Alignment.Center,
-            ) { Text(letters.getOrElse(last) { "" }, color = ink.color, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 28.sp)) }
-        }
     }
 }
 
@@ -657,44 +617,6 @@ private fun Carried(vm: LauncherViewModel, carry: Carry, byKey: Map<String, AppE
     }
 }
 
-@Composable
-private fun SearchField(typed: String, onType: (String) -> Unit, glass: GlassSource, field: FocusRequester, modifier: Modifier, onEnter: () -> Unit) {
-    val ink = rememberGlassInk(glass)
-    var writing by remember { mutableStateOf(false) }
-    Row(
-        modifier
-            .padding(start = SIDE, end = SIDE, bottom = DOCK_BOTTOM)
-            .fillMaxWidth()
-            .heightIn(min = FIELD)
-            .glass(glass, FIELD / 2, ink, READ, calm = .3f)
-            .clip(CircleShape)
-            .clickable(remember { MutableInteractionSource() }, indication = null) { field.requestFocus() }
-            .padding(start = 22.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BasicTextField(
-            typed, onType,
-            Modifier.weight(1f).focusRequester(field).onFocusChanged { writing = it.isFocused }.semantics { contentDescription = "ابحث عن تطبيق" },
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = ink.color),
-            cursorBrush = SolidColor(ink.color),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions { onEnter() },
-        ) { inner ->
-            Box(contentAlignment = Alignment.CenterStart) {
-                if (typed.isEmpty()) Text("ابحث في تطبيقاتك", color = ink.quiet, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                inner()
-            }
-        }
-        if (typed.isNotEmpty()) Box(
-            Modifier.size(44.dp).clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button) { onType("") }.semantics { contentDescription = "امسح" }.drawBehind {
-                val arm = 5.dp.toPx()
-                for (side in intArrayOf(-1, 1)) drawLine(ink.color, center + Offset(-arm * side, -arm), center + Offset(arm * side, arm), 2.dp.toPx(), StrokeCap.Round)
-            },
-        )
-    }
-}
-
 /** المجلد المفتوح، و[from] سطحه في القائمة. */
 private class DrawerOpened(val id: String, val from: Rect) {
     val open = Animatable(0f)
@@ -716,7 +638,8 @@ private fun OpenedFolder(vm: LauncherViewModel, glass: GlassSource, opened: Draw
     val spot = last[0] ?: return
     val focus = LocalFocusManager.current
     LaunchedEffect(opened.closing) { if (opened.closing) focus.clearFocus() }
-    BackHandler(!opened.closing) { opened.closing = true }
+    val scope = rememberCoroutineScope()
+    BackLean(!opened.closing, { scope.follow(opened.open, 1 - LEAN * it) }, { scope.launch { opened.open.animateTo(1f, spring(dampingRatio = .8f, stiffness = 330f)) } }) { opened.closing = true }
     val ink = rememberGlassInk(glass)
     var card by remember { mutableStateOf(Rect.Zero) }
     var name by remember(spot.id) { mutableStateOf(spot.name) }

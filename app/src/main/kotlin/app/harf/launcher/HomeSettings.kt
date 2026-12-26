@@ -15,6 +15,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,15 +33,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -58,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -72,8 +79,10 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
@@ -96,7 +105,8 @@ fun HomeSettings(vm: LauncherViewModel, glass: GlassSource, onReport: () -> Unit
     val view = LocalView.current
     DisposableEffect(Unit) { onDispose(vm::forgetShapes) }
 
-    GlassSheet(glass, "إعدادات الرئيسية", onClose) { ink ->
+    val list = rememberLazyListState()
+    GlassSheet(glass, "إعدادات الرئيسية", onClose, head = { Jumps(list, it) }, list = list) { ink ->
         item(key = "look") {
             Group("الأيقونات", ink) {
                 Preview(vm, ink)
@@ -128,7 +138,7 @@ fun HomeSettings(vm: LauncherViewModel, glass: GlassSource, onReport: () -> Unit
                 val hidden = vm.apps.orEmpty().filter { it.key in options.hidden }
                 Note(
                     if (hidden.isEmpty()) "لا شيء مخفي. الضغط المطوّل على تطبيق في الدرج يخفيه."
-                    else "لا تظهر في الرئيسية ولا الدرج ولا البحث، وتبقى مثبتة وتُفتح من غيرها.",
+                    else "لا تظهر في الرئيسية ولا الدرج، وتبقى مثبتة وتُفتح من غيرها.",
                     ink,
                 )
                 for (app in hidden) SettingLine(app.label, ink, icon = app.icon) { ink.Provide { GlassButton(glass, "أظهره") { options.hidden -= app.key } } }
@@ -140,6 +150,35 @@ fun HomeSettings(vm: LauncherViewModel, glass: GlassSource, onReport: () -> Unit
         item(key = "backup") { Group("نسخة من الترتيب", ink) { BackupRow(vm, glass, ink) } }
         item(key = "undo") { Group("قبل حذف حرف", ink) { GiveBackRow(vm, glass, ink) } }
         item(key = "report") { Group("تقرير حرف", ink) { Tap("افتح التقرير", ink, detail = "ما يعمل في جوالك وما لا يعمل، في نص واحد تنسخه", action = onReport) } }
+    }
+}
+
+/** أسماء المجموعات بترتيبها في الورقة. */
+private val GROUPS = listOf("الأيقونات", "الشبكة", "الخلفيات", "الإيماءات", "المخفية", "القفل", "فوق التطبيقات", "الجوال", "نسخة", "قبل الحذف", "التقرير")
+
+/** يقفز إلى المجموعة، ويتبعها حين تمرر الورقة بيدك. */
+@Composable
+private fun Jumps(list: LazyListState, ink: GlassInk) {
+    val scope = rememberCoroutineScope()
+    val row = rememberLazyListState()
+    // آخر المجموعات لا تصل إلى أول الورقة، فيبقى المضغوط هو المختار حتى تمررها.
+    var asked by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) asked = null } }
+    val here by remember { derivedStateOf { asked ?: if (list.canScrollForward || !list.canScrollBackward) list.firstVisibleItemIndex else GROUPS.lastIndex } }
+    LaunchedEffect(here) { row.animateScrollToItem((here - 1).coerceAtLeast(0)) }
+    val side = 22.dp
+    LazyRow(
+        // تمتد إلى حافتي الورقة، وما حولها داخل هامشها.
+        Modifier.layout { measurable, constraints ->
+            val out = side.roundToPx()
+            val content = measurable.measure(constraints.copy(minWidth = 0, maxWidth = constraints.maxWidth + out * 2))
+            layout(constraints.maxWidth, content.height) { content.place(-out, 0) }
+        },
+        row,
+        contentPadding = PaddingValues(horizontal = side),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(GROUPS.size) { i -> SettingChip(GROUPS[i], ink, here == i) { asked = i; scope.launch { list.animateScrollToItem(i) } } }
     }
 }
 
@@ -217,7 +256,7 @@ private fun Stepper(text: String, ink: GlassInk, value: String, less: Boolean, m
 
 /** خيار من بضعة: المختار ممتلئ بالحبر. */
 @Composable
-fun SettingChip(text: String, ink: GlassInk, chosen: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun SettingChip(text: String, ink: GlassInk, chosen: Boolean, modifier: Modifier = Modifier, side: Dp = 14.dp, onClick: () -> Unit) {
     val touches = remember { MutableInteractionSource() }
     val fill = animateFloatAsState(if (chosen) 1f else 0f, spring(dampingRatio = .8f, stiffness = 420f), label = "chip")
     Box(
@@ -229,10 +268,11 @@ fun SettingChip(text: String, ink: GlassInk, chosen: Boolean, modifier: Modifier
             .clip(CircleShape)
             .clickable(touches, indication = null, role = Role.RadioButton, onClick = onClick)
             .semantics { selected = chosen }
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = side),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = if (chosen) if (ink.dark) Color.White else NIGHT else ink.color, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        val type = MaterialTheme.typography.labelMedium
+        Text(text, color = if (chosen) if (ink.dark) Color.White else NIGHT else ink.color, autoSize = TextAutoSize.StepBased(10.sp, type.fontSize), style = type, maxLines = 1)
     }
 }
 
@@ -296,7 +336,7 @@ private fun Shapes(vm: LauncherViewModel, ink: GlassInk) {
                 Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.size(52.dp)) { samples[shape]?.firstOrNull()?.let { Image(it, contentDescription = null, Modifier.fillMaxSize()) } }
-                SettingChip(shape.brief, ink, vm.options.iconShape == shape, Modifier.fillMaxWidth()) { vm.options.iconShape = shape }
+                SettingChip(shape.brief, ink, vm.options.iconShape == shape, Modifier.fillMaxWidth(), side = 6.dp) { vm.options.iconShape = shape }
             }
         }
     }
@@ -357,7 +397,8 @@ private fun Themes(vm: LauncherViewModel, glass: GlassSource, ink: GlassInk) {
     Note("لكل ثيم خلفية وشكل أيقونات، ثم غيّر الشكل كما تحب.", ink)
     ink.Provide {
         FlowRow(Modifier.padding(vertical = 6.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
-            GlassButton(glass, "اختر صورة", onClick = ::pick)
+            // وبلا صورة سابقة تفتح البطاقة الأولى المعرض بنفسها.
+            if (remember(vm.backdrop) { vm.photoFile.exists() }) GlassButton(glass, "غيّر صورتك", onClick = ::pick)
             if (vm.lockScreen) GlassButton(glass, "ضع الخلفية لصفحة الرمز") { vm.dressSystemLock { view.toast(if (it) "صارت خلفية صفحة الرمز" else "رفض الجوال تغيير خلفية القفل") } }
         }
     }
@@ -441,6 +482,9 @@ private fun LockItems(vm: LauncherViewModel, glass: GlassSource, ink: GlassInk) 
     Tap("أيقونة القفل", ink, vm.lockKind?.label ?: "تلقائية", action = vm::nextLockKind)
     SettingSwitch("الخفوت عند الإطفاء", ink, vm.staysDim) { vm.toggleStaysDim() }
     PowerSwitch(vm, ink)
+    val widgets = vm.widgets
+    if (widgets.lock == null) Tap("أداة في شاشة القفل", ink, "أضِفها", "يراها من يمسك جوالك وهو مقفل") { widgets.choosing = widgets::fillLock }
+    else Tap("أداة في شاشة القفل", ink, "أزِلها") { widgets.fillLock(null) }
     ink.Provide { CornerSettings(vm, glass, Modifier.padding(vertical = 10.dp)) }
 }
 
@@ -475,6 +519,7 @@ private fun OverItems(vm: LauncherViewModel, ink: GlassInk) {
     if (Shell.ready) SettingSwitch(if (samsung) "امنع واجهة سامسونج" else "امنع واجهة الجوال", ink, Shell.stopsShade, "لوحتها من الأعلى وآخر تطبيقاتها من الأسفل") { vm.viewModelScope.launch { Shell.toggleStopsShade(context) } }
     if (Shell.ready && Shell.stopsShade) Tap(if (samsung) "افتح لوحة سامسونج مرة" else "افتح لوحة الجوال مرة", ink, action = Shell::openShade)
     if (Shell.ready && Shell.stopsShade) SettingSwitch("شريط حرف داخل التطبيقات", ink, options.barOverApps, "الوقت والبطارية والإشعارات في الأعلى") { options.barOverApps = it }
+    if (Shell.ready && Shell.stopsShade) SettingSwitch("لوحة صوت حرف داخل التطبيقات", ink, options.volumeOverApps, "لصوت الوسائط، والرنين والمكالمات للجوال") { options.volumeOverApps = it }
     SettingSwitch("لوحة الحافة", ink, options.edgePanel, "اسحب مقبضها من جانب الشاشة") { options.edgePanel = it }
     SettingSwitch("زر «أغلق الكل»", ink, options.closeAll, "إعادة فتح التطبيقات تتعب المعالج أكثر من إبقائها") { options.closeAll = it }
 }

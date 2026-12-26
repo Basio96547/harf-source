@@ -96,8 +96,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -369,9 +371,11 @@ private fun StatusMarks(vm: LauncherViewModel, notes: List<Note>, time: Date?, i
 
 /** يوسّط الأرقام نفسها لا سطرها، فالخط يترك فوقها فراغًا غير الذي تحتها. وبطول الأيقونات تقف معها على قاعدة واحدة. */
 private fun Modifier.centerDigits(size: TextUnit) = layout { measurable, constraints ->
-    val text = measurable.measure(constraints)
+    // سطر الخط الكبير أطول من الشريط، والأرقام نفسها تتسع فيه.
+    val text = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
     val tall = size.toPx() * DIGIT_HEIGHT
-    layout(text.width, text.height) { text.place(0, ((text.height + tall) / 2 - text[FirstBaseline]).roundToInt()) }
+    val height = constraints.constrainHeight(text.height)
+    layout(text.width, height) { text.place(0, ((height + tall) / 2 - text[FirstBaseline]).roundToInt()) }
 }
 
 /** يصغر ما بداخله بقدر الحاجة، فلا يدخل تحت الجزيرة مهما كثرت الأيقونات. */

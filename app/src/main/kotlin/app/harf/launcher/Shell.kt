@@ -198,6 +198,12 @@ object Shell {
         try { service?.watchLight(listener, width, height) == true } catch (_: RemoteException) { false }
     }
 
+    /** لوحة الصوت فوق التطبيقات. false إن لم يقدر الجوال، أو لم تعد إليه بعدُ من خدمة قديمة. */
+    fun takeVolume(relay: VolumeRelay) = inTurn.async {
+        try { service?.takeVolume(relay, relay.system)?.also { relay.system = it } != null } catch (_: RemoteException) { false }
+    }
+    fun giveVolume() = inTurn.launch { try { service?.giveVolume() } catch (_: RemoteException) { } }
+
     /** لوحة النظام نفسها، لزر في لوحتنا. */
     fun openShade() {
         Takeover.lendShade()
@@ -213,6 +219,12 @@ object Shell {
         val shell = service ?: return false
         return withContext(Dispatchers.IO) { try { shell.turn(toggle.name, on) } catch (_: RemoteException) { false } }
     }
+
+    // لـ[PhoneTiles].
+    suspend fun tiles() = asked { tiles() }
+    suspend fun lit() = asked { lit() }?.mapNotNull(Toggle::of)?.toSet()
+    /** بترتيبه مع [block]، ففتح لوحة الجوال لحظة يرفع المنع ثم يعيده. */
+    suspend fun press(tile: PhoneTile) = inTurn.async { try { service?.pressTile(tile.component, tile.idle) == true } catch (_: RemoteException) { false } }.await()
 
     // لقائمتي الواي فاي والبلوتوث. null أو false: رفض الجوال، أو توقف Shizuku.
     private suspend fun <T> asked(question: IShell.() -> T): T? = withContext(Dispatchers.IO) { try { service?.question() } catch (_: RemoteException) { null } }
