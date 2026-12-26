@@ -14,8 +14,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** لماذا لا يعمل النموذج، بكلام يُعرض كما هو. */
-class NpuMissing(reason: String, cause: Throwable? = null) : Exception(reason, cause)
+/** لماذا لا يعمل النموذج، بكلام يُعرض كما هو. و[detail] ما قالته المكتبة، بالإنجليزية ولمن يسأل عنه. */
+class NpuMissing(reason: String, cause: Throwable? = null, val detail: String? = null) : Exception(reason, cause)
 
 /** جلسة على معالج الذكاء (Hexagon v68) بلا بديل: لو احتاج أي جزء إلى المعالج العادي لفشل إنشاؤها. */
 fun npuSession(model: ByteArray): OrtSession = onNpu { createSession(model, it) }
@@ -40,10 +40,12 @@ fun <T> Context.firstTry(file: String, work: () -> T): T {
 inline fun <T> npuWords(work: () -> T): T = try {
     work()
 } catch (e: OrtException) {
-    throw NpuMissing("لم يعمل معالج الذكاء NPU: ${(loggedReason() ?: e.message.orEmpty()).trim().take(110)}", e)
+    throw NpuMissing(NPU_FAILED, e, (loggedReason() ?: e.message.orEmpty()).trim())
 } catch (e: LinkageError) {
-    throw NpuMissing("لم يعمل معالج الذكاء NPU: ${(e.cause ?: e).message.orEmpty().take(110)}", e)
+    throw NpuMissing(NPU_FAILED, e, (e.cause ?: e).message.orEmpty())
 }
+
+const val NPU_FAILED = "لم يعمل معالج الذكاء NPU"
 
 fun Context.asset(file: String) = assets.open(file).use { it.readBytes() }
 
@@ -52,12 +54,12 @@ class NpuModel(private val file: String) {
     private val turn = Mutex()
     private var session: OrtSession? = null
     /** مكتبة لم تُحمَّل لن تُحمَّل قبل إعادة تشغيل حرف. */
-    private var broken: String? = null
+    private var broken: NpuMissing? = null
 
     /** [work] تستدعي النموذج مرة أو أكثر، والمعالج لها وحدها حتى تنتهي. */
     suspend fun <T> use(context: Context, work: (run: (input: ByteBuffer, shape: LongArray) -> Map<String, ByteArray>) -> T): T = withContext(Dispatchers.Default) {
         turn.withLock {
-            broken?.let { throw NpuMissing(it) }
+            broken?.let { throw it }
             val running = session
             if (running != null) return@withLock tried { work { input, shape -> running.answer(input, shape) } }
             val model = try { context.asset(file) } catch (_: FileNotFoundException) { throw NpuMissing("ملف النموذج $file ليس في هذه النسخة بعد") }
@@ -73,7 +75,7 @@ class NpuModel(private val file: String) {
     private inline fun <T> tried(work: () -> T): T = try {
         npuWords(work)
     } catch (e: NpuMissing) {
-        if (e.cause is LinkageError) broken = e.message
+        if (e.cause is LinkageError) broken = e
         try { session?.close() } catch (_: OrtException) { }
         session = null
         throw e

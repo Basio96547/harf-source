@@ -81,4 +81,66 @@ class HabitNetTest {
         println("أول توقع ${rates[0]}%، وضمن الخمسة ${rates[1]}%. الأكثر فتحًا: ${rates[2]}% و${rates[3]}% (${history.size - seen} فتحة)")
         assertTrue("$rates", rates[0] > rates[2] + 20 && rates[1] > rates[3] + 20)
     }
+
+    private fun judged(history: List<Opening>) = judge(history, history.map { it.app }.toSet(), 4, zone)
+
+    /** ثمانية تطبيقات بالترتيب نفسه كل مرة: الأكثر فتحًا لا يعرف التالي، والشبكة تعرفه. */
+    private fun routine() = (0 until 20).flatMap { day ->
+        (0 until 3).flatMap { round -> (0 until 8).map { Opening(at(day, 8 + round * 5.0) + it * 120L, "app$it") } }
+    }
+
+    /** اختيار بلا عادة: لا يعتمد على ما سبق ولا على الساعة. */
+    private fun chance(seed: Int): List<Opening> {
+        val random = Random(seed)
+        return (0 until 700).map { Opening(midnight + it * 2_400L + random.nextInt(500), "app${(random.nextDouble().let { r -> r * r } * 12).toInt()}") }
+    }
+
+    @Test fun networkWinsOnADailyHabit() {
+        val result = accuracyOf(judged(routine()))
+        println("عادة يومية: $result")
+        assertEquals(300, result.openings)
+        assertTrue("$result", result.net > result.most + 60)
+    }
+
+    /** بلا عادة لا يصح أن يظهر للشبكة تفوق. */
+    @Test fun noPatternGivesTheNetworkNoLead() {
+        for (seed in 1..5) {
+            val result = accuracyOf(judged(chance(seed)))
+            println("بلا عادة: $result")
+            assertTrue("$result", result.net <= result.most + result.openings / 20)
+        }
+    }
+
+    @Test fun laterOpeningsDoNotChangeEarlierVerdicts() {
+        val history = chance(7)
+        val changed = history.mapIndexed { i, it -> if (i < 610) it else Opening(it.time + 3600, "other${i % 3}") }
+        val shown = (history + changed).map { it.app }.toSet()
+        // نافذة الحكم تبدأ من الفتحة 400.
+        assertEquals(judge(history, shown, 4, zone).take(210), judge(changed, shown, 4, zone).take(210))
+        // وما أُضيف بعد السجل لا يغيّر حكمًا سبقه، ما دامت النافذة تبدأ من المكان نفسه.
+        assertEquals(judge(history.take(350), shown, 4, zone), judge(history.take(400), shown, 4, zone).take(250))
+    }
+
+    @Test fun tooFewOpeningsAreCounted() {
+        assertEquals(150, judged(routine().take(250)).size)
+        assertTrue(judged(routine().take(100)).isEmpty())
+    }
+
+    @Test fun hiddenAppsAreNotJudged() {
+        val history = routine()
+        assertTrue(judge(history, emptySet(), 4, zone).isEmpty())
+        val two = judge(history, setOf("app1", "app2"), 4, zone)
+        assertEquals(history.takeLast(300).count { it.app == "app1" || it.app == "app2" }, two.size)
+        assertTrue(two.all { it.net && it.most })
+    }
+
+    /** أثقل ما يمكن: سجل ممتلئ و128 تطبيقًا وأكثر. */
+    @Test fun judgingAFullLogIsCheap() {
+        val history = (0 until 2_000).map { Opening(midnight + it * 900L, "app${it * it % 251}") }
+        val shown = history.map { it.app }.toSet()
+        judge(history, shown, 4, zone)
+        val start = System.nanoTime()
+        assertEquals(300, judge(history, shown, 4, zone).size)
+        println("قياس سجل ممتلئ، ${history.map { it.app }.toSet().size} تطبيقًا: ${(System.nanoTime() - start) / 1_000_000} م.ث")
+    }
 }

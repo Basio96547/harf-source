@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,8 +36,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** سطر من الملخص و[key] الإشعار الذي يتحدث عنه. وحين لا يعمل النموذج فسطر واحد يقول السبب. */
-class Summary(val lines: List<Pair<String, String?>>, val privacy: Privacy, val works: Boolean = true)
+/** سطر من الملخص و[key] الإشعار الذي يتحدث عنه. وحين لا يعمل النموذج فسطر واحد يقول السبب، و[detail] تفصيله. */
+class Summary(val lines: List<Pair<String, String?>>, val privacy: Privacy, val works: Boolean = true, val detail: String? = null)
 
 /** ملخص ما في اللوحة، أو null حين لا يلزم: إشعار واحد يلخّص نفسه. لا يُحفظ خارج اللوحة، فلا يبقى فيه رمز بعد القفل. */
 @Composable
@@ -55,7 +57,7 @@ fun rememberSummary(vm: LauncherViewModel, wanted: Boolean = true): Summary? {
             val lines = Words.summary(context, notes.map { Brief(it.title, it.text, vm.appOf(it)?.label.orEmpty()) }, showCodes = privacy == Privacy.Unlocked)
             Summary(lines.map { line -> line.text to line.about?.let { notes[it].key } }, privacy)
         } catch (e: NpuMissing) {
-            Summary(listOf("لا ملخص الآن. ${e.message}" to null), privacy, works = false)
+            Summary(listOf("لا ملخص الآن: ${e.message}" to null), privacy, works = false, e.detail)
         }
     }
     return summary?.takeIf { it.works || !Words.hushed }
@@ -65,13 +67,14 @@ fun rememberSummary(vm: LauncherViewModel, wanted: Boolean = true): Summary? {
 @Composable
 fun SummaryCard(summary: Summary, glass: GlassSource, modifier: Modifier, onOpen: (key: String) -> Unit) {
     val ink = rememberGlassInk(glass)
+    val view = LocalView.current
     Box(
         modifier
             .fillMaxWidth()
             .glass(glass, 26.dp, ink, READ)
             .clip(RoundedCornerShape(26.dp))
-            // بين السطرين لا يُطوى شيء. وسبب الغياب يُخفى بضغطة.
-            .clickable(remember { MutableInteractionSource() }, indication = null) { if (!summary.works) Words.hushed = true }
+            // بين السطرين لا يُطوى شيء. وسبب الغياب يُخفى بضغطة، والمطوّلة تعرض تفصيله.
+            .combinedClickable(remember { MutableInteractionSource() }, indication = null, onLongClick = summary.detail?.let { { view.toast(it) } }) { if (!summary.works) Words.hushed = true }
             .padding(vertical = 8.dp),
     ) {
         AnimatedContent(

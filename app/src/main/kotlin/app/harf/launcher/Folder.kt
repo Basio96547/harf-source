@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -39,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
@@ -86,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** ألوان المجلدات بأسمائها، و0 زجاج بلا لون. */
 private val TINTS = listOf(
@@ -257,7 +260,8 @@ fun FolderView(desk: Desk, layout: Layout, open: OpenFolder) {
         if (open.closing && desk.folder === open) desk.folder = null
     }
     val folder = placed?.tile as? FolderTile ?: return
-    BackHandler(!open.closing, open::close)
+    val scope = rememberCoroutineScope()
+    BackLean(!open.closing, { scope.follow(open.open, 1 - LEAN * it) }, { scope.launch { open.open.animateTo(1f, spring(dampingRatio = .8f, stiffness = 330f)) } }, open::close)
     val ink = rememberGlassInk(desk.glass)
     val focus = LocalFocusManager.current
     LaunchedEffect(open.closing) { if (open.closing) focus.clearFocus() }
@@ -386,8 +390,12 @@ private fun AppChoice(vm: LauncherViewModel, folder: FolderTile, ink: GlassInk, 
     var keys by remember { mutableStateOf(folder.keys) }
     val apps = remember { vm.apps.orEmpty().filter { vm.entry(it.key) != null }.sortedBy { it.key !in folder.keys } }
     BackHandler { onDone(folder.keys) }
+    val list = rememberLazyListState()
+    // ما في المجلد أولًا، ثم البقية بترتيبها.
+    val rest = remember { apps.filter { it.key !in folder.keys }.map { it.section } }
     Column(Modifier.padding(vertical = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+        Letters(remember { rest.distinct() }, ink, Modifier.padding(horizontal = 16.dp)) { list.requestScrollToItem(apps.size - rest.size + rest.indexOf(it)) }
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), list) {
             items(apps, key = { it.key }) { app ->
                 val on = app.key in keys
                 Row(

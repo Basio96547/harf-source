@@ -13,7 +13,8 @@ class Feed(CalibrationDataReader):
     def rewind(s): s.i = 0
 
 
-def quant(src, out, feeds, layers, big=False):
+def quant(src, out, feeds, layers, big=False, fours={}):
+    """[fours]: مقاييس الأوزان التي قُرّبت إلى 4 بت (gptq.py)، وما سواها 8 بت."""
     # مكتبة أندرويد لا تصنع مدخلًا من 16 بت بلا إشارة، فالمدخلات بايتات تُحوَّل داخل الشبكة.
     small = {name: [{"quant_type": QuantType.QUInt8}] for name in ("features", "away", "keep")}
     for i in range(layers):
@@ -21,6 +22,8 @@ def quant(src, out, feeds, layers, big=False):
         for t in (f"{n}.k/heads/Transpose", f"{n}.v/heads/Transpose"): small[t] = [{"quant_type": QuantType.QUInt8}]
     for n in onnx.load(src, load_external_data=False).graph.node:        # v68 يرفض تطبيعًا أوزانه int8
         if n.op_type == "LayerNormalization": small[n.input[1]] = [{"quant_type": QuantType.QUInt8}]
+    for name, scale in fours.items():
+        small[name] = [{"quant_type": QuantType.QInt4, "axis": 0, "scale": s, "zero_point": np.int8(0)} for s in scale]
     cfg = get_qnn_qdq_config(src, Feed(feeds), activation_type=QuantType.QUInt16, weight_type=QuantType.QInt8, per_channel=True,
                              calibrate_method=CalibrationMethod.MinMax, init_overrides=small)
     cfg.use_external_data_format = big

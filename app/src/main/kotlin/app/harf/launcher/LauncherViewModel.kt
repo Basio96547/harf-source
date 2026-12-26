@@ -75,6 +75,9 @@ class Backdrop(val image: ImageBitmap, val light: Boolean, val accent: Color, va
     val soft = Soft(image.asAndroidBitmap())
 }
 
+/** [said] ما يُقال عنه، و[back] تعيده، و[gone] تنهي أمره حين تمر مهلته. */
+class Removed(val said: String, val back: () -> Unit, val gone: () -> Unit)
+
 class LauncherViewModel(private val app: Application) : AndroidViewModel(app) {
     val launcherApps: LauncherApps = app.getSystemService(LauncherApps::class.java)
     private val userManager = app.getSystemService(UserManager::class.java)
@@ -85,6 +88,7 @@ class LauncherViewModel(private val app: Application) : AndroidViewModel(app) {
     internal val photoFile = File(app.filesDir, "backdrop.webp")
     private var loading: Job? = null
     private var dressing: Job? = null
+    private var checking: Job? = null
     private val painting = Mutex()
     /** أيقونات كل شكل جُرّب، فالرجوع إليه فوري. */
     private var drawn = emptyMap<IconShape, List<AppEntry>>()
@@ -120,6 +124,21 @@ class LauncherViewModel(private val app: Application) : AndroidViewModel(app) {
     /** شغّلتَ [Takeover] ولم توقفها. */
     var takesOver = prefs.getBoolean("takesOver", false)
         set(value) { field = value; prefs.edit { putBoolean("takesOver", value) } }
+    /** ما لم يعد من [giveBack]: null قبل أن يُطلب، وفارغة إن عاد كل شيء. */
+    var notGivenBack by mutableStateOf<List<String>?>(null)
+        private set
+    var givingBack by mutableStateOf(false)
+        private set
+
+    fun giveBack() {
+        if (givingBack) return
+        givingBack = true
+        notGivenBack = null
+        viewModelScope.launch {
+            try { notGivenBack = getApplication<Harf>().giveBack() } finally { givingBack = false }
+        }
+    }
+
     private var hintDismissed by mutableStateOf(prefs.getBoolean("notesHintDismissed", false))
     val showNotesHint get() = !hasNotesAccess && !hintDismissed
     /** مركز علامة البصمة من أعلى الشاشة. */
@@ -156,15 +175,21 @@ class LauncherViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun keys(name: String) = prefs.getString(name, null).orEmpty().split('\n').filter(String::isNotEmpty)
 
+    /** قد تكون معها أداة تغيّرت وحرف لا يستمع. */
+    private fun changed() {
+        widgets.packagesChanged()
+        load()
+    }
+
     private val callback = object : LauncherApps.Callback() {
-        override fun onPackageAdded(packageName: String, user: UserHandle) = load()
+        override fun onPackageAdded(packageName: String, user: UserHandle) = changed()
         override fun onPackageRemoved(packageName: String, user: UserHandle) {
             deleted += "$packageName/" to "#${userManager.getSerialNumberForUser(user)}"
-            load()
+            changed()
         }
-        override fun onPackageChanged(packageName: String, user: UserHandle) = load()
-        override fun onPackagesAvailable(names: Array<out String>, user: UserHandle, replacing: Boolean) = load()
-        override fun onPackagesUnavailable(names: Array<out String>, user: UserHandle, replacing: Boolean) = load()
+        override fun onPackageChanged(packageName: String, user: UserHandle) = changed()
+        override fun onPackagesAvailable(names: Array<out String>, user: UserHandle, replacing: Boolean) = changed()
+        override fun onPackagesUnavailable(names: Array<out String>, user: UserHandle, replacing: Boolean) = changed()
     }
 
     init {
@@ -372,7 +397,14 @@ class LauncherViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun checkNotesAccess() {
+        checking?.cancel()
         missing = Part.entries.filterNot(app::has)
+    }
+
+    /** للرجوع إلى الرئيسية: أسئلتها كلها للنظام، فلا تقع على خيط الرسم أثناء حركته. ويبقى ما عُرف حتى يصل الجديد. */
+    fun recheckNotesAccess() {
+        checking?.cancel()
+        checking = viewModelScope.launch { missing = withContext(Dispatchers.IO) { Part.entries.filterNot(app::has) } }
     }
 
     fun saveSensor() = prefs.edit { putFloat("sensorY", sensorY) }
@@ -412,7 +444,11 @@ class LauncherViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /** ترتيب يُجرَّب أثناء السحب: يظهر ولا يُحفظ قبل [saveLayout]. */
-    fun show(board: Board) { arranged = board.settle(byKey.keys) }
+    fun show(board: Board) {
+        // تغيير بعد الإزالة ينهي مهلة التراجع، وإلا أعاد الترتيب القديم ومحا التغيير.
+        letGo()
+        arranged = board.settle(byKey.keys)
+    }
 
     fun saveLayout() = prefs.edit { putString("board", layoutText()) }
 
@@ -435,7 +471,41 @@ class LauncherViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /** من الرئيسية وحدها: التطبيق يبقى في الدرج. */
-    fun take(tile: Tile) { if (unlocked()) board?.let { keep(it.take(tile)) } }
+    fun take(tile: Tile) {
+        val before = board
+        if (before == null || !unlocked()) return
+        keep(before.take(tile))
+        lose(
+            when (tile) {
+                is AppTile -> "أُزيل «${entry(tile.key)?.label.orEmpty()}»"
+                is FolderTile -> "أُزيل مجلد «${tile.title}»"
+                is WidgetTile -> "أُزيلت الأداة"
+            },
+            back = { keep(before) },
+            gone = { if (tile is WidgetTile) widgets.drop(tile.id) },
+        )
+    }
+
+    /** ما أُزيل للتو، ويبقى لحظات حتى تعيده [undo]. ولا يُحذف من النظام قبل أن تمر. */
+    var removed by mutableStateOf<Removed?>(null)
+        private set
+
+    fun lose(said: String, back: () -> Unit, gone: () -> Unit = {}) {
+        letGo()
+        removed = Removed(said, back, gone)
+    }
+
+    fun letGo() {
+        val was = removed ?: return
+        removed = null
+        was.gone()
+    }
+
+    fun undo() {
+        val was = removed ?: return
+        removed = null
+        was.back()
+    }
 
     /** إلى الشريط السفلي أو منه إلى أول الصفحات. false إذا كان الشريط ممتلئًا. */
     fun toggleDock(entry: AppEntry): Boolean {
@@ -451,7 +521,9 @@ class LauncherViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** false إن لم يكن النص ترتيبًا سليمًا، ولا يتغير شيء حينها. */
     fun useLayout(text: String): Boolean {
-        arranged = boardOf(text) ?: return false
+        val board = boardOf(text) ?: return false
+        letGo()
+        arranged = board
         settle()
         saveLayout()
         return true

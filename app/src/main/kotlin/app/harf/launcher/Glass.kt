@@ -264,14 +264,14 @@ fun rememberGlassSource(backdrop: Backdrop, tilt: () -> Offset, zoom: (() -> Flo
 }
 
 /** لون الخلفية عند [part] من الشاشة. */
-private fun GlassSource.toneAt(part: Rect): Color {
+fun GlassSource.toneAt(part: Rect): Color {
     val all = bounds
     if (part.isEmpty || all.isEmpty) return NIGHT
     return backdrop().tone(Rect((part.left - all.left) / all.width, (part.top - all.top) / all.height, (part.right - all.left) / all.width, (part.bottom - all.top) / all.height))
 }
 
 /** لون نص يُكتب على الخلفية مباشرة: أبيض أو داكن بحسب ما تحته، فلا يحتاج إلى ظل. */
-fun GlassSource.inkAt(part: Rect) = if (toneAt(part).luminance() > DARK_INK_OVER) NIGHT else Color.White
+fun GlassSource.inkAt(part: Rect) = if (toneAt(part).isBright) NIGHT else Color.White
 
 /** [behind] ما يُرى خلف هذا المحتوى، إن كان بملء الشاشة مثله: ينكسر معه ولا يُرسم ثانية. */
 fun Modifier.glassSource(source: GlassSource, behind: GlassSource? = null) = this
@@ -293,7 +293,7 @@ class GlassInk(private val source: GlassSource) {
     internal var forced: Boolean? = null
     /** لون الخلفية تحت هذا السطح. */
     internal val tone by derivedStateOf { source.toneAt(bounds) }
-    private val overBright by derivedStateOf { tone.luminance() > DARK_INK_OVER }
+    private val overBright by derivedStateOf { tone.isBright }
     /** ما بداخل بطاقة يأخذ لونها، حتى لا يختلف زر عن النص بجانبه. */
     val dark: Boolean get() = outer?.dark ?: forced ?: overBright
 

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.absoluteOffset
@@ -35,11 +36,14 @@ import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.tappableElementIgnoringVisibility
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -79,19 +83,22 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.preferredFrameRate
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -116,6 +123,7 @@ fun BackdropImage(backdrop: Backdrop, modifier: Modifier, tilt: () -> Offset, zo
 
 /** اللوحة والدرج تتبعان الإصبع، وما سواهما ينتظر نهاية السحبة. */
 private const val FLICK = 60
+private const val UNDO_MS = 5_000L
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -137,12 +145,12 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
     val ink by animateColorAsState(over, label = "bar")
     val minute by rememberMinute()
     var cleaning by remember { mutableStateOf(false) }
-    var searching by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var setup by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf(false) }
     val offersSetup = vm.missing.isNotEmpty() && !vm.setupHidden
-    val hasPrompt = offersSetup || !isDefaultHome
+    val shizukuStopped = rememberStopNotice(vm)
+    val hasPrompt = offersSetup || !isDefaultHome || shizukuStopped
     /** الصفحة التي تُضاف إليها الأداة المختارة. */
     var widgetsFor by remember { mutableStateOf<Int?>(null) }
     val view = LocalView.current
@@ -178,7 +186,7 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
 
     fun act(gesture: Gesture) = when (gesture) {
         Gesture.None -> Unit
-        Gesture.Drawer, Gesture.Search -> { searching = gesture == Gesture.Search; drawer.settle(true) }
+        Gesture.Drawer -> drawer.settle(true)
         Gesture.Panel -> panel.settle(true)
         Gesture.Edit -> desk.editing = true
         // تنطفئ ويقفلها النظام، ثم يوقظها حرف خافتة كما بعد زر التشغيل.
@@ -202,10 +210,7 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
         swipe.way += dy
         if (!up) panel.drag(dy)
         else if (drawer.open > 0f) drawer.drag(-dy)
-        else if (vm.options.swipeUp == Gesture.Drawer || vm.options.swipeUp == Gesture.Search) {
-            searching = vm.options.swipeUp == Gesture.Search
-            drawer.drag(-dy)
-        }
+        else if (vm.options.swipeUp == Gesture.Drawer) drawer.drag(-dy)
     }
     fun released(speed: Float) {
         val up = swipe.up ?: return
@@ -252,7 +257,8 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
                 val filled by remember { derivedStateOf { vm.apps != null && vm.board != null } }
                 if (filled) {
                     Pages(desk, layout, isDefaultHome, {
-                        if (offersSetup) GlassButton(glass, "شغّل $takeoverName") { setup = true }
+                        if (shizukuStopped) GlassButton(glass, "توقف Shizuku وعادت ${if (samsung) "واجهة سامسونج" else "واجهة الجوال"}") { Shell.arm(view.context, false); vm.detours++; view.context.openShizuku() }
+                        else if (offersSetup) GlassButton(glass, "شغّل $takeoverName") { setup = true }
                         else if (hasPrompt) GlassButton(glass, "اجعله شاشتك الرئيسية", onClick = onRequestDefault)
                     }, ::act) { at ->
                         desk.menu = Menu(at) { HomeItems(vm, { desk.editing = true }, { settings = true }, { setup = true }) { cleaning = true } }
@@ -262,11 +268,13 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
             }
         }
         val still = !showPanel && !showDrawer && !showEdit && !settings && !setup && !report
-        val ready = rememberReady(still) { pager.isScrollInProgress || entrance.left > 0f || away.clock.value > 0f }
-        if (showPanel || ready) Panel(vm, glass, panel, shown = showPanel)
-        if (showDrawer) Drawer(vm, glass, drawer, searching)
-        StatusLine(vm, Notes.cards, minute, { ink }, enters = vm.entrance)
-        Island(vm)
+        // ارتداد الرجوع ينزل تحت الصفر وهو يتحرك، فلا يكفي أن يُسأل عن موضعه.
+        val built = rememberPanelCopy(still, shown = { showPanel }) { pager.isScrollInProgress || entrance.left > 0f || away.clock.isRunning || away.clock.value > 0f }
+        if (showPanel || built.ready) key(built.copy) { UntilStopped { Panel(vm, glass, panel, shown = showPanel) } }
+        if (showDrawer) Drawer(vm, glass, drawer)
+        val island = remember { Animatable(0f) }
+        StatusLine(vm, Notes.cards, minute, { ink }, Modifier.behind(island), enters = vm.entrance)
+        Island(vm, open = island)
         if (cleaning) Cleanup(vm, scene) { cleaning = false }
         if (settings) HomeSettings(vm, scene, onReport = { settings = false; report = true }) { settings = false }
         if (report) ReportSheet(vm, scene) { report = false }
@@ -279,6 +287,7 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
             }) { widgetsFor = null }
         }
         SidePicker(vm, scene)
+        Undo(vm, scene, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.tappableElementIgnoringVisibility.only(WindowInsetsSides.Bottom)).padding(bottom = dockIcon(screenWidth()) + DOCK_ROOM + DOCK_BOTTOM + 4.dp))
         GlassMenu(scene, desk.menu) { desk.menu = null }
         // في اللوحة مقبض الصوت نفسه يتحرك.
         if (!showPanel) VolumePanel(scene, Modifier.align(BiasAbsoluteAlignment(1f, -.4f)))
@@ -288,24 +297,55 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
     }
 }
 
-/** تصير true بعد أن تسكن الرئيسية لحظة، فتُبنى اللوحة قبل أن تُسحب. وتعود false مع الخروج منها، فلا تبقى بما فات. */
+/** يظهر بعد إزالة شيء من الرئيسية، وتعيده ضغطة قبل أن يختفي. */
 @Composable
-private fun rememberReady(still: Boolean, moving: () -> Boolean): Boolean {
-    var ready by remember { mutableStateOf(false) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(still) {
-        if (still) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            try {
-                delay(REST_MS)
-                snapshotFlow(moving).first { !it }
-                ready = true
-                awaitCancellation()
-            } finally {
-                ready = false
+private fun Undo(vm: LauncherViewModel, glass: GlassSource, modifier: Modifier) {
+    val now = vm.removed
+    var last by remember { mutableStateOf(now) }
+    if (now != null) last = now
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(now) {
+        shown.animateTo(if (now != null) 1f else 0f, spring(dampingRatio = .8f, stiffness = 420f))
+        if (now == null) last = null else { delay(UNDO_MS); vm.letGo() }
+    }
+    val removed = last ?: return
+    val ink = rememberGlassInk(glass)
+    Row(
+        modifier
+            .graphicsLayer {
+                translationY = (1 - shown.value) * 28.dp.toPx()
+                alpha = shown.value.coerceIn(0f, 1f)
+                compositingStrategy = CompositingStrategy.ModulateAlpha
             }
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .glass(glass, 30.dp, ink, READ)
+            .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        Arrangement.spacedBy(14.dp),
+        Alignment.CenterVertically,
+    ) {
+        Text(removed.said, Modifier.widthIn(max = 220.dp), color = ink.color, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        ink.Provide { GlassButton(glass, "تراجع") { vm.undo() } }
+    }
+}
+
+/**
+ * تُبنى اللوحة بعد أن تسكن الرئيسية لحظة، قبل أن تُسحب. والخروج إلى تطبيق لا يهدمها: هدمها وبناؤها يقطعان
+ * حركتي الفتح والرجوع، فتبقى النسخة نفسها وتُجدَّد حين تسكن بعد الرجوع، فلا تبقى بما فات.
+ */
+@Composable
+private fun rememberPanelCopy(still: Boolean, shown: () -> Boolean, moving: () -> Boolean): PanelCopy {
+    val panel = remember { PanelCopy() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LifecycleResumeEffect(panel) { onPauseOrDispose { panel.left(shown()) } }
+    LaunchedEffect(still) {
+        if (!still) panel.busy(shown())
+        else lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            delay(REST_MS)
+            snapshotFlow(moving).first { !it }
+            panel.rested()
         }
     }
-    return ready
+    return panel
 }
 
 private const val REST_MS = 250L

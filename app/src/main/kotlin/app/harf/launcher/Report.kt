@@ -23,6 +23,7 @@ enum class Check(val label: String, val detail: String) {
     Finger("البصمة", "تفتح من شاشة قفل حرف"),
     Power("زر التشغيل", "يخفت الشاشة ولا يطفئها، ويعيدها بلا سواد"),
     Down("السحب من أعلى", "داخل تطبيق: تنزل لوحة حرف لا لوحة سامسونج"),
+    Volume("لوحة الصوت", "داخل تطبيق: زر الصوت يُظهر لوحة حرف لا لوحة سامسونج"),
     Up("السحب من أسفل", "الرئيسية وآخر التطبيقات من حرف لا من سامسونج"),
     Wifi("شبكة بكلمة مرور", "اتصال جديد من قائمة الواي فاي في اللوحة"),
     Bluetooth("البلوتوث", "وصل جهاز وفصله من اللوحة"),
@@ -128,9 +129,19 @@ suspend fun Context.tryModels(vm: LauncherViewModel): Section {
             lineOf("الأوامر") { Words.order(this@tryModels, "افتح الكاميرا").command == Command.Camera },
             lineOf("ملخص الإشعارات") { Words.summary(this@tryModels, listOf(Brief("", "نلتقي مساء اليوم عند الباب ${turn++}")), showCodes = true).isNotEmpty() },
         )
-        vm.apps?.let { Habits.update(this@tryModels, it) }
-        Section("النماذج", lines + "توقّع التطبيق: ${Habits.origin.ifEmpty { "لم يُحسب، وينقصه سجل التطبيقات أو أن تفتح تطبيقًا" }}" + "الكلام: ${earLine()}")
+        val accuracy = vm.apps?.let {
+            Habits.update(this@tryModels, it)
+            Habits.accuracy(this@tryModels, vm.shownApps)
+        }
+        Section("النماذج", lines + "توقّع التطبيق: ${Habits.origin.ifEmpty { "لم يُحسب، وينقصه سجل التطبيقات أو أن تفتح تطبيقًا" }}" + accuracyLine(accuracy) + "الكلام: ${earLine()}")
     }
+}
+
+/** أرقام وحدها، بلا اسم تطبيق. */
+fun accuracyLine(accuracy: Accuracy?) = "دقة التوقع: " + when {
+    accuracy == null -> "لم تُقَس، فلا سجل"
+    accuracy.openings < JUDGE_MIN -> "السجل لا يكفي بعد، ${accuracy.openings} من $JUDGE_MIN فتحة"
+    else -> "الشبكة ${accuracy.net * 100 / accuracy.openings}% والأكثر فتحًا ${accuracy.most * 100 / accuracy.openings}% في ${accuracy.openings} فتحة"
 }
 
 /** لا يُفتح نموذج الكلام هنا، فشرطه أن يعمل مع الميكروفون وحده. يُقال ما حدث حين استعملته. */
@@ -146,6 +157,7 @@ fun Context.noteEar(what: String) = getSharedPreferences("report", Context.MODE_
 suspend fun Context.readFacts(vm: LauncherViewModel): List<Section> {
     val link = Shell.link(this)
     val version = versionName
+    val harf = applicationContext as Harf
     return withContext(Dispatchers.IO) {
         val power = getSystemService(PowerManager::class.java)
         val phone = listOf(
@@ -153,6 +165,7 @@ suspend fun Context.readFacts(vm: LauncherViewModel): List<Section> {
             "الجوال يعمل منذ ${lasted(SystemClock.elapsedRealtime())}، وحرف منذ ${lasted(SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime())}",
             "ذاكرة حرف: ${Debug.getPss() / 1024} MB",
             "توفير الطاقة: ${if (power.isPowerSaveMode) "يعمل" else "متوقف"}",
+            "وضع الأمان: ${if (wentSafe) "فُتح" else "لم يُفتح"} في هذه النسخة",
             "تجهيز كود حرف: ${Shell.compiled(this@readFacts) ?: "لا يُعرف بلا Shizuku"}",
         ) + exits()
         val place = listOf(
@@ -164,10 +177,20 @@ suspend fun Context.readFacts(vm: LauncherViewModel): List<Section> {
             "الإشعارات المنبثقة من النظام: ${if (systemPopups) "تعمل" else "متوقفة"}",
             "لمسات أخذها النظام من حافة حرف السفلية: ${Takeover.lost}",
             "لون الشريط العلوي داخل التطبيقات: ${if (Takeover.seesLight) "يُقاس" else "لم يُقَس بعد"}",
-            "زر التشغيل: ${if ((applicationContext as Harf).powerButton.on) "يخفت بلا إطفاء" else "كما في سامسونج"}، وقيمته ${Shell.powerButton() ?: "غير معروفة"}",
+            "شبكة الجوال: ${harf.status.generation?.label ?: "لا تُعرف"}، و«4G أولًا» ${if (vm.options.fourthFirst) "مشغّل" else "مطفأ"}: مرات البحث ${harf.fourthFirst.tries}، ووجدها في ${harf.fourthFirst.finds}",
+            tilesLine(Shell.tiles()),
+            "زر التشغيل: ${if (harf.powerButton.on) "يخفت بلا إطفاء" else "كما في سامسونج"}، وقيمته ${Shell.powerButton() ?: "غير معروفة"}",
         )
         listOf(Section("الجوال", phone), Section("مكان سامسونج", place), Section("الحركة في نسخة $version", frameLines(Frames.now(this@readFacts))))
     }
+}
+
+/** أزرار لوحة الجوال بعددها، ومفاتيح النظام التي لا يعرفها حرف بأسمائها عند سامسونج. ولا اسم تطبيق. */
+fun tilesLine(rows: List<String>?): String {
+    if (rows.isNullOrEmpty()) return "أزرار لوحة الجوال: لم تُقرأ"
+    val (apps, own) = rows.partition { it.startsWith("custom(") }
+    val strange = own.map { it.substringBeforeLast(' ') }.filter { toggleOf(it) == null }
+    return "أزرار لوحة الجوال: ${rows.size}، منها ${apps.size} لتطبيقات، وعُرف حال ${rows.count { !it.endsWith(" -1") }}" + if (strange.isEmpty()) "" else "، ولا يعرف حرف منها ${strange.joinToString("، ")}"
 }
 
 private val Link.says get() = when (this) {

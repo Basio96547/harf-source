@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -23,6 +24,9 @@ private const val DO_NOTHING = 0
 /** يقفل والشاشة مضيئة. وعلى شاشة القفل يطفئ. */
 private const val LOCK_OR_SLEEP = 6
 private const val CONFIRM_MS = 5_000L
+
+/** ما يُكتب ليعود الزر كما كان. لا يُكتب ما يعطّله أبدًا: عندها قيمة النظام نفسه. */
+fun powerBack(was: String?) = was?.takeIf { it.toIntOrNull() != DO_NOTHING }
 
 /**
  * زر التشغيل يخفت الشاشة بدل أن يطفئها. لا يوصله أندرويد إلى أي تطبيق، فيخبر به [ShellService]، ويتغير ما يفعله النظام معه:
@@ -70,7 +74,7 @@ class PowerButton(private val app: Harf) {
 
     /** يُبلَّغ [ShellService] قبل أي تغيير، فيعرف كيف يعيد الزر إلى أصله إن اختفى حرف. */
     private suspend fun watch(to: IShell) {
-        val was = prefs.getString("was", null)
+        val was = powerBack(prefs.getString("was", null))
         val changes = on
         val answer = withContext(Dispatchers.IO) { try { to.watchPower(presses, changes, was) } catch (_: RemoteException) { false } }
         if (shell !== to) return
@@ -98,6 +102,28 @@ class PowerButton(private val app: Harf) {
         if (on && !reads) app.toast("تعذّرت قراءة زر التشغيل في هذا الجوال")
     }
 
+    /** يطفئ الخيار ويعيد ما كان في الجوال، ثم يقرؤه. */
+    suspend fun restore(): Restored {
+        if (!prefs.contains("on")) return Restored.Untouched
+        val target = powerBack(prefs.getString("was", null))
+        val before = read()
+        val wasOn = on
+        on = false
+        prefs.edit { putBoolean("on", false) }
+        shell?.let { watch(it) }
+        written = null
+        // أطفأتَه من قبل ولم يبقَ من قيمتيه شيء: ما في الزر الآن اختيارك.
+        if (!wasOn && before?.second?.toIntOrNull().let { it != DO_NOTHING && it != LOCK_OR_SLEEP }) return Restored.Untouched
+        write(null).join()
+        val after = read() ?: return Restored.Unknown
+        return if (after.second == target) Restored.Back else Restored.Still
+    }
+
+    /** القيمة الآن داخل زوج، وnull إن تعذّرت قراءتها: أندرويد قد يمنع التطبيق من قراءة إعداد مخفي. */
+    private suspend fun read(): Pair<Boolean, String?>? =
+        if (shell != null) true to Shell.powerButton()
+        else try { true to Settings.Global.getString(app.contentResolver, POWER_SETTING) } catch (_: SecurityException) { null }
+
     /** قد لا يفهم نظام الشركة الأمر بالقفل. لا تبقى شاشة قفل حرف فوق جوال مفتوح: ينام الجوال فيُقفل، وإن تكرر عاد الزر إلى أصله. */
     suspend fun confirmLock() {
         val done = withTimeoutOrNull(CONFIRM_MS) { while (app.isAwake && !app.keyguard.isKeyguardLocked) delay(30) }
@@ -113,10 +139,10 @@ class PowerButton(private val app: Harf) {
     suspend fun sleep() = withContext(Dispatchers.IO) { try { shell?.sleep() } catch (_: RemoteException) { } }
 
     /** null يعيد ما كان في الجوال قبل حرف. */
-    private fun write(value: Int?) {
+    private fun write(value: Int?): Job {
         written = value
-        val text = value?.toString() ?: prefs.getString("was", null)
-        writes.launch {
+        val text = value?.toString() ?: powerBack(prefs.getString("was", null))
+        return writes.launch {
             try { Settings.Global.putString(app.contentResolver, POWER_SETTING, text) } catch (_: SecurityException) { }
         }
     }

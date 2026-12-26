@@ -67,6 +67,8 @@ class LockActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // قفل النظام تحتها هو الحارس في وضع الأمان.
+        if (app.safe) return finish()
         Frames.watch(this) { Move.Lock }
         setTurnScreenOn(intent.getBooleanExtra(WAKE, false))
         if (vm.apps == null) vm.load()
@@ -88,6 +90,11 @@ class LockActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (vm.widgets.lock != null) vm.widgets.start(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -134,6 +141,7 @@ class LockActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        vm.widgets.stop(this)
         // أُطفئت وصفحة الرمز مفتوحة: تعود شاشة القفل كما كانت.
         if (!getSystemService(PowerManager::class.java).isInteractive) return run { phase = LockPhase.Locked }
         app.lockUp = false
@@ -142,6 +150,7 @@ class LockActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (app.safe) return super.onDestroy()
         unregisterReceiver(userPresent)
         dimmer.state = Dimmer.State.Bright
         dimmer.open = false

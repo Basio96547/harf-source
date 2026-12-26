@@ -41,10 +41,14 @@ class Harf : Application(), ViewModelStoreOwner {
         ViewModelProvider(this, ViewModelProvider.AndroidViewModelFactory(this))[LauncherViewModel::class.java]
     }
 
+    /** وضع الأمان: لا يُشغَّل من حرف إلا شاشته البسيطة. */
+    var safe = false
+        private set
     val dimmer by lazy { Dimmer(this) }
     val powerButton by lazy { PowerButton(this) }
     val status by lazy { PhoneStatus(this) }
     val charge by lazy { Charge(this) }
+    val fourthFirst by lazy { FourthFirst(this) }
     val widgets by lazy { Widgets(this) }
     /** لوحة [ShadeActivity]: يحرّكها الإصبع من شريط [Takeover] قبل أن تظهر الشاشة نفسها. */
     val shade by lazy { PanelState(CoroutineScope(AndroidUiDispatcher.Main), PANEL_TRAVEL.value * resources.displayMetrics.density) }
@@ -160,6 +164,9 @@ class Harf : Application(), ViewModelStoreOwner {
 
     override fun onCreate() {
         super.onCreate()
+        // قبل كل ما قد يكون سبب العطل.
+        safe = startsSafe()
+        if (safe) return standDown()
         alwaysMove()
         powerButton.reset()
         Shell.start(this, powerButton)
@@ -170,6 +177,7 @@ class Harf : Application(), ViewModelStoreOwner {
         })
         getSystemService(DisplayManager::class.java).registerDisplayListener(screen, null)
         charge.watch(power.isInteractive)
+        scope.launch { fourthFirst.run() }
     }
 }
 

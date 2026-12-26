@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,7 +32,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -39,7 +43,7 @@ import java.util.Locale
 
 /** أعلى اللوحة: الوقت والتاريخ، وتحرير المفاتيح والإعدادات والطاقة. */
 @Composable
-fun PanelHead(glass: GlassSource, editing: Boolean, modifier: Modifier, onEdit: () -> Unit) = Row(modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+fun PanelHead(glass: GlassSource, editing: Boolean, modifier: Modifier, onEdit: () -> Unit) = Row(modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
     val context = LocalContext.current
     val now by rememberMinute()
     val (time, day, date) = remember(now) {
@@ -48,14 +52,15 @@ fun PanelHead(glass: GlassSource, editing: Boolean, modifier: Modifier, onEdit: 
     }
     val ink = rememberGlassInk(glass)
     val type = MaterialTheme.typography
-    Row(Modifier.inked(ink), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    // الأزرار تأخذ مكانها أولًا، فلا يضغطها خط كبير.
+    Row(Modifier.weight(1f).inked(ink), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         FixedHeight { Text(
             time,
             color = ink.color, style = TextStyle(fontFamily = Ruqaa, fontSize = 46.sp, lineHeight = 52.sp), maxLines = 1,
         ) }
         Column {
-            Text(day, color = ink.color, style = type.labelLarge.copy(lineHeight = 22.sp), maxLines = 1)
-            Text(date, color = ink.color, style = type.labelMedium, maxLines = 1)
+            Text(day, color = ink.color, autoSize = TextAutoSize.StepBased(11.sp, type.labelLarge.fontSize), style = type.labelLarge.copy(lineHeight = 22.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(date, color = ink.color, autoSize = TextAutoSize.StepBased(10.sp, type.labelMedium.fontSize), style = type.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Seen(ink)
         }
     }
@@ -87,14 +92,15 @@ private fun Seen(ink: GlassInk) {
 }
 
 @Composable
-fun HeadButton(glass: GlassSource, label: String, icon: Int, lit: Boolean = false, calm: Float = 0f, onClick: () -> Unit) {
+fun HeadButton(glass: GlassSource, label: String, icon: Int, lit: Boolean = false, calm: Float = 0f, state: String? = null, onClick: () -> Unit) {
     val touches = remember { MutableInteractionSource() }
     val ink = rememberGlassInk(glass)
     val fill by animateFloatAsState(if (lit) 1f else 0f, spring(dampingRatio = .7f, stiffness = 320f), label = "fill")
     Box(
         Modifier.size(48.dp).glass(glass, 24.dp, ink, blur = if (calm > 0) 26.dp else 2.dp, calm = calm, touch = rememberGlassTouch(touches)).clip(CircleShape)
             .drawBehind { if (fill > .01f) drawCircle(ink.color, size.minDimension / 2 * fill.coerceAtMost(1f)) }
-            .clickable(touches, indication = null, onClick = onClick),
+            .clickable(touches, indication = null, onClick = onClick)
+            .semantics { if (state != null) stateDescription = state },
         contentAlignment = Alignment.Center,
     ) {
         AnimatedContent(icon, transitionSpec = { swap() }, label = label) {

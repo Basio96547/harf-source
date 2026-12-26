@@ -7,6 +7,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.PowerManager
 import android.view.RoundedCorner
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
@@ -37,30 +38,39 @@ import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.WindowRecomposerPolicy
 import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
@@ -78,6 +88,75 @@ private const val ENTRANCE_MS = 760
  * فتلغي عودة ما سُحب ويتجمد في مكانه.
  */
 fun CoroutineScope.follow(at: Animatable<Float, AnimationVector1D>, to: Float) { launch(start = CoroutineStart.UNDISPATCHED) { at.snapTo(to) } }
+
+/** أقل سرعة تُعدّ رمية، بالثانية. */
+val FLING = 500.dp
+/** ما يميله الشيء مع إيماءة الرجوع قبل أن تكتمل، من طريق إغلاقه كله. */
+const val LEAN = .16f
+
+/**
+ * الرجوع بالإيماءة: [lean] تميل بما سيُغلق مع الإصبع من 0 إلى 1، ثم [back] تغلقه أو [stay] تعيده إن رجع الإصبع.
+ * وزر الرجوع يصل إلى [back] مباشرة.
+ */
+@Composable
+fun BackLean(enabled: Boolean = true, lean: (Float) -> Unit, stay: () -> Unit, back: () -> Unit) = PredictiveBackHandler(enabled) { steps ->
+    try {
+        steps.collect { lean(it.progress) }
+    } catch (e: CancellationException) {
+        stay()
+        throw e
+    }
+    back()
+}
+
+/**
+ * سحبة على قائمة داخل شيء يُسحب: تتمرر القائمة أولًا، وما زاد عند طرفها يحرّكه إن قبلته [takes].
+ * والسحبة التي مررتها لا تحرّكه بما زاد، وإلا أغلقت سحبة تمرير طويلة اللوحة كلها. السحبة التالية من الطرف تفعل.
+ * وما دام [moving] تأخذ [drag] الحركة كلها قبل القائمة.
+ */
+class ListEdge(
+    private val moving: () -> Boolean,
+    private val takes: (dy: Float) -> Boolean,
+    private val drag: (dy: Float) -> Float,
+    private val release: (speed: Float) -> Unit,
+) : NestedScrollConnection {
+    private var scrolled = false
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource) =
+        if (source == NestedScrollSource.UserInput && available.y != 0f && moving()) Offset(0f, drag(available.y)) else Offset.Zero
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (source != NestedScrollSource.UserInput) return Offset.Zero
+        if (consumed.y != 0f) scrolled = true
+        return if (!scrolled && takes(available.y)) Offset(0f, drag(available.y)) else Offset.Zero
+    }
+
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        scrolled = false
+        // رمية قائمة أفقية لا تخصه.
+        if (!moving() || available.y == 0f && available.x != 0f) return Velocity.Zero
+        release(available.y)
+        return available
+    }
+}
+
+private val FADE = 18.dp
+
+/** ما يتمرر تحت الشريط العلوي يذوب عنده بدل أن يُقطع. [above] ارتفاع الشريط، و[at] أول ظاهر وكم مرّ منه. */
+fun Modifier.fadesAtTop(above: Int = 0, at: () -> Pair<Int, Int>) = drawWithContent {
+    val (first, past) = at()
+    val tall = FADE.toPx()
+    val gone = if (first > 0) 1f else (past / tall).coerceAtMost(1f)
+    if (gone <= 0f) return@drawWithContent drawContent()
+    val end = above + tall
+    clipRect(top = end) { this@drawWithContent.drawContent() }
+    // طبقة بارتفاع الشريط وحده، فلا تُرسم الشاشة كلها على طبقة مع كل إطار.
+    val strip = Rect(0f, 0f, size.width, end)
+    drawContext.canvas.saveLayer(strip, Paint())
+    clipRect(bottom = end) { this@drawWithContent.drawContent() }
+    drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 1 - gone), Color.Black), above.toFloat(), end), size = strip.size, blendMode = BlendMode.DstIn)
+    drawContext.canvas.restore()
+}
 
 /** تكبير الخلفية عند بداية الدخول، وتنتهي إليه حركة فتح القفل حتى تتصل الحركتان. */
 const val ENTRANCE_ZOOM = .22f
@@ -122,7 +201,10 @@ fun rememberEntrance(trigger: Int, ready: Boolean = true): Entrance {
 /** مدة نمو البطاقة، وما يمضي منها قبل أن يُطلب التطبيق من النظام حتى يظهر فوقها لا قبلها. */
 private const val OPEN_MS = 340
 const val LEAD_MS = 100L
-private val OpenEasing = CubicBezierEasing(.2f, .85f, .25f, 1f)
+/** حجم التطبيق أول ظهوره فوق البطاقة، من أيقونته إلى الشاشة كلها. */
+const val HANDOFF = .6f
+/** نصف الشاشة بعد نحو 80 م.ث: أسرع من ذلك لا تُرى الحركة. */
+private val OpenEasing = CubicBezierEasing(.3f, .3f, .1f, 1f)
 /** تكبير الخلفية داخل التطبيق. */
 const val AWAY_ZOOM = .1f
 /** أبعد من التطبيق قليلًا: عندها تختفي الأيقونات تمامًا، فلا تظهر فجأة حين ترجع بلا بطاقة تغطيها. */
@@ -141,6 +223,23 @@ fun rememberAway(vm: LauncherViewModel, panelOpen: () -> Boolean): Away {
     // الدخول من القفل له حركته. تُصفَّر أثناء التركيب لا بعده، وإلا ملأت البطاقة أول إطار.
     remember(vm.entrance) { Animatable(0f).also { away.clock = it } }
     remember(vm.detours) { vm.detours.also { away.entry = null } }
+    FollowOpened(vm, away, lifecycle, panelOpen)
+    // تُركت إلى تطبيق لم يُفتح من أيقونته (إشعار أو اللوحة أو آخر التطبيقات): ترجع الأيقونات وحدها بالحركة نفسها.
+    LifecycleStartEffect(away) {
+        if (away.clock.value > 0f) scope.launch { away.home() }
+        onStopOrDispose {
+            if (vm.opened == null && power.isInteractive) {
+                away.entry = null
+                away.clock = Animatable(FAR)
+            }
+        }
+    }
+    return away
+}
+
+/** مستقلة لأن [rememberAway] ترجع قيمة: قراءة `opened` فيها تعيد تركيب الرئيسية كلها في أول إطار من الفتح والرجوع. */
+@Composable
+private fun FollowOpened(vm: LauncherViewModel, away: Away, lifecycle: Lifecycle, panelOpen: () -> Boolean) {
     LaunchedEffect(vm.opened) {
         val opened = vm.opened
         if (opened != null) {
@@ -158,17 +257,6 @@ fun rememberAway(vm: LauncherViewModel, panelOpen: () -> Boolean): Away {
             }
         } else away.home()
     }
-    // تُركت إلى تطبيق لم يُفتح من أيقونته (إشعار أو اللوحة أو آخر التطبيقات): ترجع الأيقونات وحدها بالحركة نفسها.
-    LifecycleStartEffect(away) {
-        if (away.clock.value > 0f) scope.launch { away.home() }
-        onStopOrDispose {
-            if (vm.opened == null && power.isInteractive) {
-                away.entry = null
-                away.clock = Animatable(FAR)
-            }
-        }
-    }
-    return away
 }
 
 class Away {

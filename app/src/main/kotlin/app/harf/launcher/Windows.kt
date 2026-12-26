@@ -70,6 +70,7 @@ class SplitActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if ((application as Harf).safe) return finish()
         stillWindow()
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
         second = opening(SECOND)

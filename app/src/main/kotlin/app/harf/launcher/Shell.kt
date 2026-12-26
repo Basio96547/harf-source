@@ -28,7 +28,7 @@ import rikka.shizuku.Shizuku
 /** ما فتحته قبل أكثر من هذا يُنقل إلى رام بلس. */
 private const val IDLE_MS = 60 * 60_000L
 
-/** Shizuku، اختياري: به تظهر صور التطبيقات في [Switcher]، وتُخزَّن القديمة في رام بلس، ويُجهَّز كود حرف فور تثبيته، ويُشغَّل الوضع الداكن بأمر منك. وبدونه يعمل حرف كله سواهما. */
+/** Shizuku، اختياري: به تظهر صور التطبيقات في [Switcher]، وتُخزَّن القديمة في رام بلس، ويُجهَّز كود حرف فور تثبيته، ويُبحث عن 4G ([FourthFirst])، ويُشغَّل الوضع الداكن بأمر منك. وبدونه يعمل حرف كله سواهما. */
 private const val SHIZUKU = "moe.shizuku.privileged.api"
 
 /**
@@ -66,14 +66,25 @@ object Shell {
     var stopsShade by mutableStateOf(false)
         private set
 
+    /** كان حرف يحل محل الواجهة وShizuku يعمل، ولم يُضغط تنبيه توقفه بعد. */
+    var armed by mutableStateOf(false)
+        private set
+    fun arm(context: Context, on: Boolean) {
+        if (armed == on) return
+        armed = on
+        prefs(context).edit { putBoolean("armed", on) }
+    }
+
     private lateinit var button: PowerButton
 
     fun start(context: Context, button: PowerButton) {
         this.button = button
         stopsShade = prefs(context).getBoolean("blocks", true)
+        armed = prefs(context).getBoolean("armed", false)
         val version = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt()
         val args = Shizuku.UserServiceArgs(ComponentName(context, ShellService::class.java)).daemon(false).processNameSuffix("shell").version(version)
-        fun gone() { service = null; forgets = false; button.connect(null) }
+        // [Takeover] لا يسمع بتوقف Shizuku ولا بعودته، فيُخبر: تعود المنبثقات وحافة النظام، أو يعود المنع.
+        fun gone() { service = null; forgets = false; button.connect(null); Takeover.notesChanged() }
         val link = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, binder: IBinder) {
                 service = IShell.Stub.asInterface(binder)
@@ -81,6 +92,7 @@ object Shell {
                 try { service?.speedUp(name.packageName) } catch (_: RemoteException) { }
                 button.connect(service)
                 checkBoot(context)
+                Takeover.notesChanged()
             }
             override fun onServiceDisconnected(name: ComponentName) { gone() }
         }
@@ -115,6 +127,8 @@ object Shell {
         if (!stopsShade) toggleStopsShade(context)
         Takeover.notesChanged()
     }
+
+    suspend fun keepHome(context: Context) = withContext(Dispatchers.IO) { try { service?.keepHome(context.packageName) } catch (_: RemoteException) { } }
 
     private fun checkBoot(context: Context) {
         forgets = ready && context.packageManager.checkPermission(Manifest.permission.WRITE_SECURE_SETTINGS, SHIZUKU) != PackageManager.PERMISSION_GRANTED
@@ -162,6 +176,13 @@ object Shell {
         prefs(context).edit { putBoolean("blocks", stopsShade) }
     }
 
+    /** يطفئ المنع ويُبقيه مطفأ، ولو كان Shizuku متوقفًا. */
+    fun releaseShade(context: Context) {
+        stopsShade = false
+        prefs(context).edit { putBoolean("blocks", false) }
+        arm(context, false)
+    }
+
     private val alive = Binder()
     private val inTurn = CoroutineScope(Dispatchers.IO.limitedParallelism(1))
 
@@ -176,6 +197,12 @@ object Shell {
         val listener = onLight?.let { object : ILight.Stub() { override fun light(level: Float) = it(level) } }
         try { service?.watchLight(listener, width, height) == true } catch (_: RemoteException) { false }
     }
+
+    /** لوحة الصوت فوق التطبيقات. false إن لم يقدر الجوال، أو لم تعد إليه بعدُ من خدمة قديمة. */
+    fun takeVolume(relay: VolumeRelay) = inTurn.async {
+        try { service?.takeVolume(relay, relay.system)?.also { relay.system = it } != null } catch (_: RemoteException) { false }
+    }
+    fun giveVolume() = inTurn.launch { try { service?.giveVolume() } catch (_: RemoteException) { } }
 
     /** لوحة النظام نفسها، لزر في لوحتنا. */
     fun openShade() {
@@ -193,6 +220,12 @@ object Shell {
         return withContext(Dispatchers.IO) { try { shell.turn(toggle.name, on) } catch (_: RemoteException) { false } }
     }
 
+    // لـ[PhoneTiles].
+    suspend fun tiles() = asked { tiles() }
+    suspend fun lit() = asked { lit() }?.mapNotNull(Toggle::of)?.toSet()
+    /** بترتيبه مع [block]، ففتح لوحة الجوال لحظة يرفع المنع ثم يعيده. */
+    suspend fun press(tile: PhoneTile) = inTurn.async { try { service?.pressTile(tile.component, tile.idle) == true } catch (_: RemoteException) { false } }.await()
+
     // لقائمتي الواي فاي والبلوتوث. null أو false: رفض الجوال، أو توقف Shizuku.
     private suspend fun <T> asked(question: IShell.() -> T): T? = withContext(Dispatchers.IO) { try { service?.question() } catch (_: RemoteException) { null } }
 
@@ -203,6 +236,11 @@ object Shell {
     suspend fun leave(net: Net) = asked { leave(net.ssid) } == true
     suspend fun paired() = asked { paired() }
     suspend fun link(device: Paired, on: Boolean) = asked { link(device.address, on) } == true
+
+    // لـ[FourthFirst].
+    suspend fun generations(sub: Int) = asked { generations(sub) }?.takeIf { it >= 0 }
+    suspend fun allow(sub: Int, allowed: Long) = asked { allow(sub, allowed) } == true
+    suspend fun seek(sub: Int, allowed: Long, without: Long) = asked { seek(sub, allowed, without) } == true
 
     // لـ[readFacts]، وnull إن رفض الجوال أو كان Shizuku متوقفًا.
     suspend fun blocked() = asked { blocked() }?.takeIf { it >= 0 }

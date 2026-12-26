@@ -32,6 +32,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
@@ -61,7 +62,7 @@ fun View.tryOpen(entry: AppEntry, open: () -> Unit) = try {
 }
 
 /**
- * [from] مكان أيقونته. من الرئيسية تنمو [OpeningCard] أولًا ثم يظهر التطبيق فوقها، ومن غيرها ينمو هو من [from].
+ * [from] مكان أيقونته، ومنه ينمو التطبيق. ومن الرئيسية تنمو [OpeningCard] منه أولًا، ثم يكمل التطبيق فوقها من [HANDOFF] من الطريق.
  * [request] صفحة بعينها يفتحها التطبيق بدل أوله، كأغنية تعمل الآن.
  */
 fun LauncherViewModel.launch(entry: AppEntry, view: View, from: Rect, request: PendingIntent? = null) {
@@ -70,10 +71,11 @@ fun LauncherViewModel.launch(entry: AppEntry, view: View, from: Rect, request: P
     openedFrom = from
     opened = entry
     if (!covered) detours++
-    val area = if (covered) Rect(0f, 0f, view.rootView.width.toFloat(), view.rootView.height.toFloat()) else from
+    val source = android.graphics.Rect(from.left.toInt(), from.top.toInt(), from.right.toInt(), from.bottom.toInt())
+    // لا من الشاشة كلها، فعندها لا يبقى من حركة النظام إلا الذوبان. ولا من الأيقونة، فتُرى وهي تكبر مرتين.
+    val area = if (covered) lerp(from, view.rootView.run { Rect(0f, 0f, width.toFloat(), height.toFloat()) }, HANDOFF) else from
     val growing = ActivityOptions.makeScaleUpAnimation(view, area.left.toInt(), area.top.toInt(), area.width.toInt(), area.height.toInt())
     val options = growing.toBundle()
-    val source = android.graphics.Rect(from.left.toInt(), from.top.toInt(), from.right.toInt(), from.bottom.toInt())
     viewModelScope.launch {
         if (covered) delay(LEAD_MS)
         // النداء ينتظر رد النظام، فعلى خيط الرسم يوقف البطاقة في منتصف نموها.

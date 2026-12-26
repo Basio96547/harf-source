@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -130,11 +132,14 @@ fun CornerSettings(vm: LauncherViewModel, glass: GlassSource, modifier: Modifier
     }
 }
 
-/** شبكة كل التطبيقات للاختيار منها، وعلى المختار حلقة. */
+/** شبكة كل التطبيقات للاختيار منها، وعلى المختار حلقة، وفوقها حروفها. */
 @Composable
-fun AppPicker(vm: LauncherViewModel, ink: GlassInk, chosen: (AppEntry) -> Boolean, modifier: Modifier = Modifier, onPick: (AppEntry) -> Unit) {
-    LazyVerticalGrid(GridCells.Fixed(4), modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(vm.apps.orEmpty(), key = { it.key }) { app ->
+fun AppPicker(vm: LauncherViewModel, ink: GlassInk, chosen: (AppEntry) -> Boolean, modifier: Modifier = Modifier, onPick: (AppEntry) -> Unit) = Column {
+    val apps = vm.apps.orEmpty()
+    val grid = rememberLazyGridState()
+    Letters(remember(apps) { apps.map { it.section }.distinct() }, ink, Modifier.padding(top = 8.dp)) { letter -> grid.requestScrollToItem(apps.indexOfFirst { it.section == letter }) }
+    LazyVerticalGrid(GridCells.Fixed(4), modifier.fillMaxWidth(), grid, contentPadding = PaddingValues(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(apps, key = { it.key }) { app ->
             val touches = remember { MutableInteractionSource() }
             val on by animateFloatAsState(if (chosen(app)) 1f else 0f, spring(dampingRatio = .6f, stiffness = 420f), label = "chosen")
             Column(
