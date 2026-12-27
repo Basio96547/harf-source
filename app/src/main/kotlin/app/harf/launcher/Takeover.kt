@@ -363,9 +363,8 @@ class Takeover : AccessibilityService() {
     /** بعد تغيّر حجم الشاشة يُنادى من جديد. */
     private suspend fun watchLight() {
         val bar = windows.maximumWindowMetrics
-        val measured = Shell.watchLight(bar.bounds.width(), bar.windowInsets.getInsetsIgnoringVisibility(Type.statusBars()).top) { level ->
-            // ما بين الحدين يُبقي اللون كما هو، فلا يتقلب فوق صورة متوسطة.
-            main.post { overLight = if (level > .55f) true else if (level < .45f) false else overLight ?: (level > .5f) }
+        val measured = Shell.watchLight(bar.bounds.width(), bar.windowInsets.getInsetsIgnoringVisibility(Type.statusBars()).top) { light ->
+            main.post { overLight = light }
         }.await()
         if (!measured) overLight = null
     }

@@ -1,6 +1,6 @@
 package app.harf.launcher;
 
 oneway interface ILight {
-    /** من 0 للأسود إلى 1 للأبيض. */
-    void light(float level);
+    /** كلما صار ما تحت الشريط فاتحًا أو داكنًا. */
+    void light(boolean on);
 }

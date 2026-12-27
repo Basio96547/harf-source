@@ -192,9 +192,9 @@ object Shell {
     /** إن اختفى حرف وقد أوقف نوافذ النظام المنبثقة أعادتها الخدمة، فلا يبقى الجوال بلا منبثقات. */
     fun keepPopups(taken: Boolean) = inTurn.async { try { service?.keepPopups(taken) } catch (_: RemoteException) { } }
 
-    /** إضاءة أعلى الشاشة من 0 إلى 1 كلما تغيّرت، من خيط آخر. null يوقفها، وfalse إن لم يقدر الجوال. */
-    fun watchLight(width: Int, height: Int, onLight: ((Float) -> Unit)?) = inTurn.async {
-        val listener = onLight?.let { object : ILight.Stub() { override fun light(level: Float) = it(level) } }
+    /** هل أعلى الشاشة فاتح؟ أولًا ثم كلما تغيّر، من خيط آخر. null يوقفها، وfalse إن لم يقدر الجوال. */
+    fun watchLight(width: Int, height: Int, onLight: ((Boolean) -> Unit)?) = inTurn.async {
+        val listener = onLight?.let { object : ILight.Stub() { override fun light(on: Boolean) = it(on) } }
         try { service?.watchLight(listener, width, height) == true } catch (_: RemoteException) { false }
     }
 
