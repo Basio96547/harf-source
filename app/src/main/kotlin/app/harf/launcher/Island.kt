@@ -102,6 +102,7 @@ import kotlin.math.abs
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val PILL = DpSize(94.dp, 30.dp)
 /** عرض الغلاف والأعمدة على جانبي الفتحة. */
@@ -281,7 +282,7 @@ fun Island(
                         Cover(vm, live, 21.dp, 6.5.dp)
                         // مؤقت يعمل مع الموسيقى: وقته أهم من أعمدتها.
                         val timer = Live.timer
-                        if (timer == null) Beats(live.isPlaying && !still, Modifier.padding(end = 3.dp).size(19.dp, 15.dp)) else FixedHeight { Left(timer, SMALL_SP, AMBER, short = true) }
+                        if (timer == null) Beats(live, Modifier.padding(end = 3.dp).size(19.dp, 15.dp), still) else FixedHeight { Left(timer, SMALL_SP, AMBER, short = true) }
                     }
                     is Recording -> {
                         Pulse(Modifier.padding(start = 5.dp).size(10.dp), still)
@@ -361,15 +362,19 @@ fun Cover(vm: LauncherViewModel, media: Playing, size: Dp, corner: Dp) {
     }
 }
 
-/** أعمدة تتحرك مع التشغيل وتسكن معه، فيُعرف من نظرة أن الصوت يعمل. */
+/**
+ * أعمدة قائمة والصوت يعمل، ونقاط وهو متوقف. تتحرك [LIVELY_MS] مع كل مقطع جديد وكلما ظهرت ثم تقف مكانها:
+ * النظام يعيد تركيب الشاشة كلها مع كل رسمة منها، ولو كان التطبيق الذي تحتها ساكنًا.
+ */
 @Composable
-private fun Beats(playing: Boolean, modifier: Modifier) {
+private fun Beats(media: Playing, modifier: Modifier, still: Boolean = false) {
+    val playing = media.isPlaying && !still
     val strength by animateFloatAsState(if (playing) 1f else 0f, spring(stiffness = 120f), label = "strength")
     var clock by remember { mutableFloatStateOf(0f) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(playing) {
+    LaunchedEffect(playing, media.title) {
         // 30 رسمة في الثانية تكفيها.
-        if (playing) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { delay(33); clock += .033f } }
+        if (playing) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { withTimeoutOrNull(LIVELY_MS) { while (true) { delay(33); clock += .033f } } }
     }
     // وطلبها يقولها للنظام: بلا طلب ترث ما حولها، وهو أعلى تردد، فتبقى الشاشة عليه ما دامت الموسيقى تعمل.
     Canvas(modifier.preferredFrameRate(BEAT_RATE)) {
@@ -384,6 +389,7 @@ private fun Beats(playing: Boolean, modifier: Modifier) {
 
 private val BEAT = Color(0xFFFFB199)
 private const val BEAT_RATE = 30f
+private const val LIVELY_MS = 10_000L
 
 @Composable
 private fun Pulse(modifier: Modifier, still: Boolean = false) {
@@ -391,7 +397,10 @@ private fun Pulse(modifier: Modifier, still: Boolean = false) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(still) {
         if (still) glow.snapTo(1f)
-        else lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { glow.animateTo(.35f, spring(stiffness = 60f)); glow.animateTo(1f, spring(stiffness = 60f)); delay(400) } }
+        else lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            withTimeoutOrNull(LIVELY_MS) { while (true) { glow.animateTo(.35f, spring(stiffness = 60f)); glow.animateTo(1f, spring(stiffness = 60f)); delay(400) } }
+            glow.animateTo(1f)
+        }
     }
     Canvas(modifier.preferredFrameRate(BEAT_RATE)) { drawCircle(RED, alpha = glow.value) }
 }
@@ -445,7 +454,7 @@ fun Player(vm: LauncherViewModel, media: Playing) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Cover(vm, media, 48.dp, 13.dp)
             Track(media, Modifier.weight(1f))
-            Beats(media.isPlaying, Modifier.size(24.dp, 18.dp))
+            Beats(media, Modifier.size(24.dp, 18.dp))
         }
         // أزرار التشغيل وشريط التقدم لا تنعكس مع العربية، كما في كل المشغلات.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
