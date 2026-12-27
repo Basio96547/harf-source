@@ -21,7 +21,6 @@ import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
@@ -91,9 +90,7 @@ class ShadeActivity : ComponentActivity() {
 
 @Composable
 fun Shade(vm: LauncherViewModel, backdrop: Backdrop, panel: PanelState, replyTo: String?) {
-    // الضوء ثابت كالرئيسية، فلا تُرسم اللوحة من جديد مع كل ميلان لليد.
-    val tilt = { Offset.Zero }
-    val glass = rememberGlassSource(backdrop, tilt, { 0f }) { panel.open }
+    val glass = rememberGlassSource(backdrop, { 0f }) { panel.open }
     // الشاشة تُجهَّز والإصبع قد نزل، فتلحق به بدل أن تظهر عنده فجأة.
     val arrive = remember { Animatable(0f) }
     LaunchedEffect(Unit) { arrive.animateTo(1f, tween(140)) }
@@ -111,7 +108,7 @@ fun Shade(vm: LauncherViewModel, backdrop: Backdrop, panel: PanelState, replyTo:
                 clipPath(curtain) { this@drawWithContent.drawContent() }
             },
     ) {
-        BackdropImage(backdrop, Modifier.glassSource(glass), tilt) { 0f }
+        BackdropImage(backdrop, Modifier.glassSource(glass)) { 0f }
         Panel(vm, glass, panel, replyTo)
     }
 }

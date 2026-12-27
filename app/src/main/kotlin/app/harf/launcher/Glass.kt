@@ -247,20 +247,19 @@ val LocalSolidGlass = staticCompositionLocalOf { false }
  * [zoom] لمصدر ليس فيه إلا [BackdropImage] بهذا التكبير، فيُرسم زجاجه منها مباشرة بلا طبقة. وnull ما دام فيه غيرها.
  */
 class GlassSource(
-    internal val layer: GraphicsLayer, internal val tilt: () -> Offset, internal val backdrop: () -> Backdrop,
+    internal val layer: GraphicsLayer, internal val backdrop: () -> Backdrop,
     internal val zoom: (() -> Float?)?, internal val watch: () -> Any?,
 ) {
     internal var bounds by mutableStateOf(Rect.Zero)
 }
 
 @Composable
-fun rememberGlassSource(backdrop: Backdrop, tilt: () -> Offset, zoom: (() -> Float?)? = null, watch: () -> Any?): GlassSource {
+fun rememberGlassSource(backdrop: Backdrop, zoom: (() -> Float?)? = null, watch: () -> Any?): GlassSource {
     val layer = rememberGraphicsLayer()
-    val tiltNow by rememberUpdatedState(tilt)
     val backdropNow by rememberUpdatedState(backdrop)
     val watchNow by rememberUpdatedState(watch)
     val zoomNow by rememberUpdatedState(zoom)
-    return remember(layer) { GlassSource(layer, { tiltNow() }, { backdropNow }, if (zoom == null) null else { { zoomNow?.invoke() } }, { watchNow() }) }
+    return remember(layer) { GlassSource(layer, { backdropNow }, if (zoom == null) null else { { zoomNow?.invoke() } }, { watchNow() }) }
 }
 
 /** لون الخلفية عند [part] من الشاشة. */
@@ -382,7 +381,7 @@ private fun DrawScope.backdropBehind(source: GlassSource, origin: Offset, blur: 
     val cover = maxOf(all.width / backdrop.image.width, all.height / backdrop.image.height)
     val soft = backdrop.soft.at(blur / (cover * BACKDROP_SCALE)) ?: return null
     val scale = cover * (BACKDROP_SCALE + zoom)
-    val middle = all.center - origin - source.tilt() * BACKDROP_SHIFT.toPx()
+    val middle = all.center - origin
     return BitmapShader(soft, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
         filterMode = BitmapShader.FILTER_MODE_LINEAR
         setLocalMatrix(Matrix().apply {

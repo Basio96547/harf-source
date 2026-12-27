@@ -103,20 +103,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** التكبير يخفي الحواف التي يكشفها الميلان، وهو واحد في كل الشاشات حتى لا تقفز الصورة بينها. */
+/** تكبير الخلفية واحد في كل الشاشات حتى لا تقفز الصورة بينها. */
 const val BACKDROP_SCALE = 1.08f
-/** كم تنزاح مع أقصى ميلان. */
-val BACKDROP_SHIFT = 14.dp
 
 @Composable
-fun BackdropImage(backdrop: Backdrop, modifier: Modifier, tilt: () -> Offset, zoom: () -> Float) = Image(
+fun BackdropImage(backdrop: Backdrop, modifier: Modifier, zoom: () -> Float) = Image(
     backdrop.image,
     contentDescription = null,
     modifier.fillMaxSize().graphicsLayer {
         scaleX = BACKDROP_SCALE + zoom()
         scaleY = scaleX
-        translationX = tilt().x * -BACKDROP_SHIFT.toPx()
-        translationY = tilt().y * -BACKDROP_SHIFT.toPx()
     },
     contentScale = ContentScale.Crop,
 )
@@ -128,8 +124,6 @@ private const val UNDO_MS = 5_000L
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean, onRequestDefault: () -> Unit) {
-    // الضوء ثابت هنا: ميلان الجوال في اليد كان يعيد رسم الشاشة كلها بلا توقف، فتسخن وتتقطع.
-    val tilt = { Offset.Zero }
     val entrance = rememberEntrance(vm.entrance, ready = vm.apps != null)
     val panel = rememberPanelState()
     val drawer = rememberPanelState()
@@ -139,7 +133,7 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
     val fresh = remember(backdrop) { Animatable(if (before === backdrop) 1f else 0f) }
     LaunchedEffect(fresh) { fresh.animateTo(1f, spring(stiffness = 260f)); before = backdrop }
     val zoom = { entrance.left * ENTRANCE_ZOOM + away.clock.value * AWAY_ZOOM }
-    val glass = rememberGlassSource(backdrop, tilt, { if (before === backdrop) zoom() else null }) { entrance.left + away.clock.value + panel.open + drawer.open + fresh.value }
+    val glass = rememberGlassSource(backdrop, { if (before === backdrop) zoom() else null }) { entrance.left + away.clock.value + panel.open + drawer.open + fresh.value }
     val bar = WindowInsets.statusBarsIgnoringVisibility.getTop(LocalDensity.current)
     val over by remember { derivedStateOf { glass.inkAt(glass.bounds.copy(bottom = bar.coerceAtLeast(1).toFloat())) } }
     val ink by animateColorAsState(over, label = "bar")
@@ -167,7 +161,7 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
     val showDrawer by remember { derivedStateOf { drawer.open > 0f } }
     val showEdit by remember { derivedStateOf { desk.editing || desk.edit.value > 0f } }
     // الإشعار الواصل يطفو فوق الأيقونات، فينكسر خلفه كل ما في الشاشة لا الخلفية وحدها.
-    val scene = rememberGlassSource(backdrop, tilt) { listOf(entrance.left, away.clock.value, panel.open, drawer.open, pager.currentPageOffsetFraction, fresh.value, desk.edit.value, desk.folder?.open?.value) }
+    val scene = rememberGlassSource(backdrop) { listOf(entrance.left, away.clock.value, panel.open, drawer.open, pager.currentPageOffsetFraction, fresh.value, desk.edit.value, desk.folder?.open?.value) }
     LaunchedEffect(vm.entrance, vm.homePresses) {
         desk.rest()
         settings = false
@@ -229,8 +223,8 @@ fun HomeScreen(vm: LauncherViewModel, backdrop: Backdrop, isDefaultHome: Boolean
     ) {
         Box(Modifier.fillMaxSize().glassSource(scene)) {
             Box(Modifier.fillMaxSize().glassSource(glass)) {
-                if (before !== backdrop) BackdropImage(before, Modifier, tilt, zoom)
-                BackdropImage(backdrop, Modifier.graphicsLayer { alpha = fresh.value }, tilt, zoom)
+                if (before !== backdrop) BackdropImage(before, Modifier, zoom)
+                BackdropImage(backdrop, Modifier.graphicsLayer { alpha = fresh.value }, zoom)
             }
             BoxWithConstraints(
                 Modifier

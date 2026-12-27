@@ -72,7 +72,6 @@ import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -184,13 +183,11 @@ fun Switcher(
     goHome: () -> Unit,
 ) {
     val view = LocalView.current
-    // الضوء ثابت كالرئيسية: الميلان كان يعيد رسم الشاشة كلها ما دامت مفتوحة.
-    val tilt = { Offset.Zero }
     val enter = remember(visit) { Animatable(0f) }
     val leave = remember(visit) { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val zoom = { leave.value * FAR * AWAY_ZOOM }
-    val glass = rememberGlassSource(backdrop, tilt, zoom) { enter.value + leave.value }
+    val glass = rememberGlassSource(backdrop, zoom) { enter.value + leave.value }
     val minute by rememberMinute()
     val bar = WindowInsets.statusBarsIgnoringVisibility.getTop(LocalDensity.current)
     val allowed = remember(visit) { view.context.mayReadUsage }
@@ -202,7 +199,7 @@ fun Switcher(
     val sweep = remember(visit) { Animatable(0f) }
     val options = vm.options
     // القائمة تطفو فوق البطاقات، فينكسر خلفها ما على الشاشة لا الخلفية وحدها.
-    val scene = rememberGlassSource(backdrop, tilt) { enter.value + leave.value }
+    val scene = rememberGlassSource(backdrop) { enter.value + leave.value }
     LaunchedEffect(visit, vm.apps) {
         menu = null
         if (allowed) recent = view.context.lastUsedApps(vm.apps ?: return@LaunchedEffect).filterNot { (app, at) -> options.closed.hides(app.component.packageName, at) }
@@ -234,7 +231,7 @@ fun Switcher(
 
     Box(Modifier.fillMaxSize().preferredFrameRate(FrameRateCategory.High).pointerInput(visit) { detectTapGestures { dismiss() } }) {
         // تكبر مع الخروج إلى حيث تبدأ خلفية الرئيسية، فتتصل الحركتان.
-        BackdropImage(backdrop, Modifier.glassSource(glass), tilt, zoom)
+        BackdropImage(backdrop, Modifier.glassSource(glass), zoom)
         Box(Modifier.fillMaxSize().then(if (menu != null) Modifier.glassSource(scene, behind = glass) else Modifier)) {
             Column(
                 Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility).padding(top = 14.dp),

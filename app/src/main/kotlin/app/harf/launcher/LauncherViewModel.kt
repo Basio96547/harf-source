@@ -146,7 +146,6 @@ class LauncherViewModel(private val app: Application) : AndroidViewModel(app) {
     /** null: حسب ما سُجّل في الجوال. */
     var lockKind by mutableStateOf(LockKind.entries.find { it.name == prefs.getString("lockKind", null) })
         private set
-    val hasCustomBackdrop get() = theme != Theme.Letter
     var lockScreen by mutableStateOf(prefs.getBoolean("lockScreen", true))
         private set
     var solidGlass by mutableStateOf(prefs.getBoolean("solidGlass", false))

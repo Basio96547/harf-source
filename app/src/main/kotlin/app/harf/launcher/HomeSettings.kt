@@ -353,7 +353,6 @@ private val IconShape.brief get() = when (this) {
 private fun Themes(vm: LauncherViewModel, glass: GlassSource, ink: GlassInk) {
     val view = LocalView.current
     val samples = rememberSamples(vm, 4, with(LocalDensity.current) { 18.dp.roundToPx() })
-    var photos by remember { mutableStateOf(0) }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
         if (uri != null) vm.setBackdrop(uri) { view.toast("تعذّر فتح هذه الصورة") }
     }

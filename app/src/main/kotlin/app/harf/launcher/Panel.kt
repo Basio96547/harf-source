@@ -209,7 +209,7 @@ fun Panel(vm: LauncherViewModel, glass: GlassSource, panel: PanelState, replyTo:
     // يُسجَّل حين تظهر لا حين تُبنى: آخر من يُسجَّل يُسأل أولًا، فلا يذهب الرجوع إلى مجلد مفتوح تحتها.
     if (shown) BackLean(lean = { if (near == null && !editing) panel.lean(it) }, stay = { if (near == null && !editing) panel.settle(true) }, back = ::back)
     // الشريط السفلي يكسر الإشعارات التي تمر تحته، لا الخلفية وحدها.
-    val under = rememberGlassSource(glass.backdrop(), glass.tilt) { panel.open to list.layoutInfo }
+    val under = rememberGlassSource(glass.backdrop()) { panel.open to list.layoutInfo }
     var strip by remember { mutableIntStateOf(0) }
 
     // البطاقة التي تُفتح قرب الأسفل ترتفع وهي تكبر، فتبقى أزرارها فوق الشريط السفلي. سحب الإصبع يوقف ذلك.

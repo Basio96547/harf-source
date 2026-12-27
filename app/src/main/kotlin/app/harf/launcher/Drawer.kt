@@ -162,7 +162,7 @@ fun Drawer(vm: LauncherViewModel, glass: GlassSource, panel: PanelState) {
     val apps = vm.shownApps
     val sections = remember(apps) { apps.groupBy { it.section }.toList() }
     // الحروف والقائمة والمجلد تكسر الأيقونات التي تحتها، لا الخلفية وحدها.
-    val under = rememberGlassSource(glass.backdrop(), glass.tilt) { listOf(panel.open, grid.layoutInfo, folder?.open?.value, spelling.letter) }
+    val under = rememberGlassSource(glass.backdrop()) { listOf(panel.open, grid.layoutInfo, folder?.open?.value, spelling.letter) }
     /** ارتفاع سطح الحروف وما تحته. */
     var bar by remember { mutableIntStateOf(0) }
     val room = with(density) { bar.toDp() } + 12.dp
@@ -386,7 +386,6 @@ private fun AllApps(
                 val moving = Modifier
                     .animateItem(fadeInSpec = spring(stiffness = 400f), placementSpec = spring(.8f, 400f), fadeOutSpec = spring(stiffness = 400f))
                     .graphicsLayer { if (carry?.spot?.id == spot.id) alpha = 0f }
-                val inside = spot.keys.mapNotNull(byKey::get)
                 if (spot.isFolder) DrawerFolder(vm, spot, icon, glass, moving) { onFolder(spot.id, it) }
                 else byKey[spot.keys.single()]?.let { entry -> DrawerApp(vm, entry, icon, glass, moving, holds = false) { onMenu(entry, it) } }
             } else for ((letter, of) in sections) {

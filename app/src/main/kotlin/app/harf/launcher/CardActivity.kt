@@ -20,7 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -62,10 +61,10 @@ fun CardScreen(backdrop: Backdrop, onClosed: () -> Unit, card: @Composable (glas
     val sheet = rememberSheet(onClosed)
     val away = with(LocalDensity.current) { 90.dp.toPx() }
     sheet.travel = away
-    val glass = rememberGlassSource(backdrop, { Offset.Zero }, { 0f }) { sheet.down.value }
+    val glass = rememberGlassSource(backdrop, { 0f }) { sheet.down.value }
     Box(Modifier.fillMaxSize().preferredFrameRate(FrameRateCategory.High).pulls(sheet).pointerInput(Unit) { detectTapGestures { sheet.close() } }) {
         // كنافذة الإشعار: ما خلفها لا يُرسم، بل ينكسر جزؤه الذي تحت الزجاج.
-        BackdropImage(backdrop, Modifier.graphicsLayer { alpha = 0f }.glassSource(glass), { Offset.Zero }) { 0f }
+        BackdropImage(backdrop, Modifier.graphicsLayer { alpha = 0f }.glassSource(glass)) { 0f }
         Box(
             Modifier.align(Alignment.BottomCenter).imePadding().windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility).padding(horizontal = 12.dp, vertical = 14.dp).widthIn(max = 480.dp)
                 .graphicsLayer {

@@ -193,8 +193,8 @@ class ShellService : IShell.Stub() {
     override fun watchLight(listener: ILight?, width: Int, height: Int): Boolean = try {
         light?.stop()
         light = null
-        if (listener != null) light = LightUnder(Rect(0, 0, width, height)) { level ->
-            try { listener.light(level) } catch (_: RemoteException) { light?.stop(); light = null }
+        if (listener != null) light = LightUnder(Rect(0, 0, width, height)) { on ->
+            try { listener.light(on) } catch (_: RemoteException) { light?.stop(); light = null }
         }.apply { start() }
         true
     } catch (e: Exception) { // دالة مخفية كما في [picture].

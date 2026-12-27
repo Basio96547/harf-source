@@ -1,10 +1,5 @@
 package app.harf.launcher
 
-import android.animation.ValueAnimator
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.os.PowerManager
 import android.view.RoundedCorner
 import androidx.activity.compose.PredictiveBackHandler
@@ -14,8 +9,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -36,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -70,19 +62,14 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import kotlin.math.atan2
-import kotlin.math.cos
 import kotlin.math.exp
-import kotlin.math.sin
 
 private const val ENTRANCE_MS = 760
 
@@ -355,53 +342,4 @@ fun Modifier.jelly(touches: InteractionSource, depth: Float = .06f): Modifier {
         scaleX = 1 - depth * press
         scaleY = 1 - depth * press
     }
-}
-
-/**
- * ميلان الجوال من -1 إلى 1 نسبة إلى وضعية المسك المعتادة.
- * التغيرات الصغيرة تُهمل حتى تسكن الشاشة ويستطيع النظام خفض ترددها.
- */
-@Composable
-fun rememberTilt(active: Boolean = true): () -> Offset {
-    val sensors = LocalContext.current.getSystemService(SensorManager::class.java)
-    var target by remember { mutableStateOf(Offset.Zero) }
-    val tilt = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
-
-    LifecycleResumeEffect(active) {
-        val listener = object : SensorEventListener {
-            private val matrix = FloatArray(9)
-            private val angles = FloatArray(3)
-            private var restX = Float.NaN
-            private var restY = 0f
-
-            private fun wrap(a: Float) = atan2(sin(a), cos(a))
-
-            override fun onSensorChanged(event: SensorEvent) {
-                SensorManager.getRotationMatrixFromVector(matrix, event.values)
-                SensorManager.getOrientation(matrix, angles)
-                val (_, pitch, roll) = angles
-                if (restX.isNaN()) { restX = roll; restY = pitch }
-                val dx = wrap(roll - restX)
-                val dy = wrap(pitch - restY)
-                restX += dx * .015f
-                restY += dy * .015f
-                val next = Offset((dx / .4f).coerceIn(-1f, 1f), (dy / .4f).coerceIn(-1f, 1f))
-                if ((next - target).getDistance() > .04f) target = next
-            }
-
-            override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
-        }
-        // يتوقف مع «إزالة الحركات» ومع توفير الطاقة.
-        if (active && ValueAnimator.areAnimatorsEnabled()) sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)?.let {
-            sensors.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME)
-        }
-        onPauseOrDispose {
-            sensors.unregisterListener(listener)
-            target = Offset.Zero
-        }
-    }
-    LaunchedEffect(Unit) {
-        snapshotFlow { target }.collectLatest { tilt.animateTo(it, spring(Spring.DampingRatioNoBouncy, stiffness = 90f)) }
-    }
-    return remember { { tilt.value } }
 }

@@ -74,7 +74,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -364,9 +363,8 @@ class Takeover : AccessibilityService() {
     /** بعد تغيّر حجم الشاشة يُنادى من جديد. */
     private suspend fun watchLight() {
         val bar = windows.maximumWindowMetrics
-        val measured = Shell.watchLight(bar.bounds.width(), bar.windowInsets.getInsetsIgnoringVisibility(Type.statusBars()).top) { level ->
-            // ما بين الحدين يُبقي اللون كما هو، فلا يتقلب فوق صورة متوسطة.
-            main.post { overLight = if (level > .55f) true else if (level < .45f) false else overLight ?: (level > .5f) }
+        val measured = Shell.watchLight(bar.bounds.width(), bar.windowInsets.getInsetsIgnoringVisibility(Type.statusBars()).top) { light ->
+            main.post { overLight = light }
         }.await()
         if (!measured) overLight = null
     }
@@ -703,7 +701,7 @@ class Takeover : AccessibilityService() {
     private fun Popups(view: View, params: LayoutParams, island: () -> Boolean, card: () -> Boolean, onCard: (Boolean) -> Unit) {
         val vm = harf.vm
         val backdrop = under ?: vm.backdrop ?: return
-        val glass = rememberGlassSource(backdrop, { Offset.Zero }, { 0f }) {}
+        val glass = rememberGlassSource(backdrop, { 0f }) {}
         var outside by remember { mutableIntStateOf(0) }
         var pill by remember { mutableStateOf(Rect.Zero) }
         var note by remember { mutableStateOf(Rect.Zero) }
@@ -723,7 +721,7 @@ class Takeover : AccessibilityService() {
 
         // لا تُرسم هنا، بل ينكسر جزؤها الذي تحت الزجاج.
         val tall = windows.maximumWindowMetrics.bounds.height() / resources.displayMetrics.density
-        BackdropImage(backdrop, Modifier.graphicsLayer { alpha = 0f }.wrapContentHeight(Alignment.Top, unbounded = true).height(tall.dp).glassSource(glass), { Offset.Zero }) { 0f }
+        BackdropImage(backdrop, Modifier.graphicsLayer { alpha = 0f }.wrapContentHeight(Alignment.Top, unbounded = true).height(tall.dp).glassSource(glass)) { 0f }
         // النافذة تفرض ارتفاعها على ما فيها مباشرة، فبلا wrapContentHeight تنزل الجزيرة إلى وسطها.
         Island(vm, Modifier.wrapContentHeight(Alignment.Top).preferredFrameRate(FrameRateCategory.High), shown = island(), outside = outside, onBounds = { pill = it }, open = islandOpen)
         Box(Modifier.fillMaxWidth(), Alignment.TopCenter) {
